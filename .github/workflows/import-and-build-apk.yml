@@ -1,0 +1,87 @@
+name: Import Cognos source and build APK
+
+on:
+  push:
+    paths:
+      - "cognos-4.2.0-source.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cognos-source-import
+  cancel-in-progress: false
+
+jobs:
+  import-and-build:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify source archive
+        run: |
+          test -s cognos-4.2.0-source.zip || {
+            echo "::error::Upload cognos-4.2.0-source.zip to the repository root first."
+            exit 1
+          }
+          unzip -tq cognos-4.2.0-source.zip
+
+      - name: Import source tree
+        run: |
+          mkdir -p /tmp/cognos-source
+          unzip -oq cognos-4.2.0-source.zip -d /tmp/cognos-source
+          rsync -a --delete --exclude='.git' /tmp/cognos-source/ ./
+          chmod +x android/gradlew
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Import Cognos 4.2.0 source"
+            git push
+          else
+            echo "Source tree already matches the archive."
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
+
+      - name: Validate Gradle wrapper
+        working-directory: android
+        run: |
+          test -x gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          test -f gradle/wrapper/gradle-wrapper.properties
+
+      - name: Build Cognos debug APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Stage APK
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/cognos-4.2.0-debug.apk
+          sha256sum dist-apk/cognos-4.2.0-debug.apk > dist-apk/SHA256SUMS.txt
+          ls -lh dist-apk/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cognos-4.2.0-android-apk
+          path: dist-apk/*
+          if-no-files-found: error
+          retention-days: 30
