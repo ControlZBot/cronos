@@ -2,4 +2,13 @@
 <resources>
     <string name="app_name">cognos</string>
     <string name="widget_description">Ask cognos or open Today</string>
+    <string name="shortcut_today_short">Today</string>
+    <string name="shortcut_today_long">cognos Today</string>
+    <string name="shortcut_inbox_short">Inbox</string>
+    <string name="shortcut_inbox_long">cognos inbox</string>
+    <string name="shortcut_memory_short">Memory</string>
+    <string name="shortcut_memory_long">cognos memory</string>
+    <string name="shortcut_assistant_short">Assistant</string>
+    <string name="shortcut_assistant_long">Open cognos assistant</string>
+    <string name="shortcut_disabled_message">Open cognos first</string>
 </resources>
