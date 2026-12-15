@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir -p /tmp/cognos-source
           unzip -oq cognos-4.2.0-source.zip -d /tmp/cognos-source
-          rsync -a --delete --exclude='.git' /tmp/cognos-source/ ./
+          rsync -a --delete --exclude='.git' --exclude='cognos-4.2.0-source.zip' --exclude='.github/workflows/import-and-build-apk.yml' /tmp/cognos-source/ ./
           chmod +x android/gradlew
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
