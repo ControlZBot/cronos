@@ -1,4 +1,4 @@
-name: Extract source and build APK
+name: Import Cognos source and build Android APK
 
 on:
   push:
@@ -11,45 +11,82 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: cognos-import-and-apk
+  cancel-in-progress: false
+
 jobs:
-  extract-and-build:
+  import-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
 
-      - name: Extract Cognos source into repository root
+      - name: Verify source archive
         run: |
-          test -f cognos-4.2.0-source.zip
-          unzip -oq cognos-4.2.0-source.zip -d .
-          rm cognos-4.2.0-source.zip
+          test -s cognos-4.2.0-source.zip
+          unzip -tq cognos-4.2.0-source.zip
+
+      - name: Extract and commit source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cognos-source
+          unzip -oq cognos-4.2.0-source.zip -d /tmp/cognos-source
+
+          # Preserve the Actions workflows already committed through the GitHub
+          # API. GITHUB_TOKEN is intentionally not used to modify workflow files.
+          rsync -a             --exclude='.git/'             --exclude='cognos-4.2.0-source.zip'             --exclude='.github/workflows/'             /tmp/cognos-source/ ./
+
+          rm -f cognos-4.2.0-source.zip
+          chmod +x android/gradlew
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Import Cognos 4.2.0 source"
-          git push
+          if ! git diff --cached --quiet; then
+            git commit -m "Import Cognos 4.2.0 source"
+            git push origin HEAD:main
+          else
+            echo "Source tree already matches the archive."
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
 
-      - name: Build debug APK
+      - name: Verify Gradle wrapper
         working-directory: android
         run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug
+          test -x gradlew
+          test -s gradle/wrapper/gradle-wrapper.jar
+          test -s gradle/wrapper/gradle-wrapper.properties
 
-      - name: Upload APK
+      - name: Build Cognos debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Stage APK and checksum
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/cognos-4.2.0-debug.apk
+          sha256sum dist-apk/cognos-4.2.0-debug.apk > dist-apk/SHA256SUMS.txt
+          ls -lh dist-apk/
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cognos-4.2.0-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: cognos-4.2.0-android-debug-apk
+          path: dist-apk/*
           if-no-files-found: error
           retention-days: 30
