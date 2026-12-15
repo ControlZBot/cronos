@@ -1,0 +1,92 @@
+name: Cognos Android 16 ARM64 install test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-emulator-install-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cognos-android-emulator-test
+  cancel-in-progress: false
+
+jobs:
+  build-and-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Prepare APK and diagnostics
+        run: |
+          mkdir -p test-output
+          cp android/app/build/outputs/apk/debug/app-debug.apk test-output/cognos-debug.apk
+          sha256sum test-output/cognos-debug.apk | tee test-output/SHA256SUMS.txt
+          ls -lh test-output/cognos-debug.apk
+
+      - name: Install and launch on Android 16 ARM64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics -accel off
+          script: |
+            set +e
+            mkdir -p test-output
+            adb shell getprop > test-output/emulator-properties.txt
+            adb shell getprop ro.product.cpu.abi | tee test-output/emulator-abi.txt
+            adb logcat -c
+            adb install test-output/cognos-debug.apk > test-output/install-result.txt 2>&1
+            install_status=$?
+            cat test-output/install-result.txt
+            adb logcat -d -v threadtime > test-output/logcat-after-install.txt
+            if [ "$install_status" -ne 0 ]; then
+              echo "INSTALL_FAILED: adb install returned $install_status"
+              exit "$install_status"
+            fi
+            adb shell monkey -p com.cognos 1 > test-output/launch-result.txt 2>&1
+            launch_status=$?
+            cat test-output/launch-result.txt
+            sleep 15
+            adb logcat -d -v threadtime > test-output/logcat-after-launch.txt
+            adb shell dumpsys package com.cognos > test-output/package-dump.txt
+            if [ "$launch_status" -ne 0 ]; then
+              echo "LAUNCH_FAILED: package installed but launcher command failed"
+              exit "$launch_status"
+            fi
+            echo "INSTALL_AND_LAUNCH_OK"
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cognos-android16-arm64-emulator-diagnostics
+          path: test-output/
+          if-no-files-found: warn
+          retention-days: 14
