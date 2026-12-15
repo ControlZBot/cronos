@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/extract-and-build.yml"
       - "cognos-4.2.0-source.zip"
+      - "android/**"
   workflow_dispatch:
 
 permissions:
@@ -25,19 +26,21 @@ jobs:
           fetch-depth: 0
 
       - name: Verify source archive
+        if: hashFiles('cognos-4.2.0-source.zip') != ''
         run: |
           test -s cognos-4.2.0-source.zip
           unzip -tq cognos-4.2.0-source.zip
 
       - name: Extract and commit source
+        if: hashFiles('cognos-4.2.0-source.zip') != ''
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p /tmp/cognos-source
           unzip -oq cognos-4.2.0-source.zip -d /tmp/cognos-source
 
-          # Preserve the Actions workflows already committed through the GitHub
-          # API. GITHUB_TOKEN is intentionally not used to modify workflow files.
+          # Keep the existing workflow files. GITHUB_TOKEN cannot push
+          # modifications under .github/workflows.
           rsync -a             --exclude='.git/'             --exclude='cognos-4.2.0-source.zip'             --exclude='.github/workflows/'             /tmp/cognos-source/ ./
 
           rm -f cognos-4.2.0-source.zip
@@ -68,7 +71,7 @@ jobs:
       - name: Verify Gradle wrapper
         working-directory: android
         run: |
-          test -x gradlew
+          chmod +x gradlew
           test -s gradle/wrapper/gradle-wrapper.jar
           test -s gradle/wrapper/gradle-wrapper.properties
 
