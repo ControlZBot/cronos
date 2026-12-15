@@ -164,7 +164,7 @@ class MainActivity : AppCompatActivity() {
             append("   Samsung: long-press side key may still open Bixby — check Settings → Advanced features → Side key → choose Assistant app.\n")
             append("   Xiaomi/Oppo/Vivo: also set cognos battery to Unrestricted, or the bridge gets reaped.\n")
             append("   If your OEM ignores the role: use the “Ask cognos” Quick Settings tile, the home-screen widget, or cognos://assist links — they always work.")
-            append("\n   Last test launch: " + (CognosService.lastAssistTest(this) ?: "not tested yet"))
+            append("\n   Last test launch: " + (CognosService.lastAssistTest(this@MainActivity) ?: "not tested yet"))
         }
         AlertDialog.Builder(this)
             .setTitle("cognos setup")

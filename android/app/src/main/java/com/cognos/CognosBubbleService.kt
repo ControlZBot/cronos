@@ -41,7 +41,7 @@ class CognosBubbleService : Service() {
             stopSelf()
             return
         }
-        windowManager = getSystemService(WINDOW_MANAGER_SERVICE) as WindowManager
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val ctx = this
         val bubble = TextView(ctx).apply {
             text = "c"

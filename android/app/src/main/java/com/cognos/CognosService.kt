@@ -261,7 +261,7 @@ class CognosService : Service() {
                         // system positively reports it (else omitted =>
                         // daemon shows "unknown", never guessed).
                         put("time_ms", System.currentTimeMillis())
-                        defaultAssistant()?.let { put("default_assistant", it) }
+                        defaultAssistant(this@CognosService)?.let { put("default_assistant", it) }
                         // v3.7 assistant diagnostics: positively reported
                         // fields only; unknown stays omitted.
                         assistantRoleHeld(this@CognosService)?.let { put("assistant_role_held", it) }

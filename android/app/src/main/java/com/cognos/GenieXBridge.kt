@@ -364,7 +364,7 @@ object GenieXBridge {
                 if (paths == null) {
                     Result.failure(IllegalArgumentException("model not in SDK cache: $modelName (pull it first or pass path)"))
                 } else {
-                    loadModel(context, paths.model_path, runtime ?: paths.runtime_id, computeUnit ?: paths.compute_unit)
+                    loadModel(context, paths.model_path, runtime ?: paths.runtime_id, computeUnit)
                 }
             }
             else -> Result.failure(IllegalArgumentException("pass {path} or {model_name}"))
