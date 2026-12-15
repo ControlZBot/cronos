@@ -1,0 +1,142 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (e.g. 4.2.0)"
+        required: true
+        default: "4.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Go tests (FTS5)
+        run: go test -tags sqlite_fts5 -count=1 ./...
+      - name: Frontend build + types
+        run: |
+          npm --prefix web ci || npm --prefix web install
+          npm --prefix web run build
+          npx --prefix web tsc --noEmit -p web/tsconfig.json
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: arm64 }
+          - { os: linux, arch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then V="${{ inputs.version }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then V="${GITHUB_REF_NAME#v}"
+          else V="4.2.0-dev"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Cross-compile + package (${{ matrix.os }}/${{ matrix.arch }})
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          OS: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "0"
+        run: |
+          npm --prefix web install
+          bash build-release.sh
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cognos-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/cognos-*.tar.gz
+
+  apk:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
+      - name: Require Gradle wrapper
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          test -f gradle/wrapper/gradle-wrapper.properties
+      - name: Android APK (debug-signed unless keystore secrets are set)
+        working-directory: android
+        env:
+          COGNOS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 && 'keystore.jks' || '' }}
+          COGNOS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          COGNOS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          COGNOS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
+            ./gradlew :app:assembleRelease --stacktrace
+            echo "APK_KIND=release" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK"
+            ./gradlew :app:assembleDebug --stacktrace
+            echo "APK_KIND=debug" >> "$GITHUB_ENV"
+          fi
+      - name: Stage APK
+        run: |
+          mkdir -p dist-apk
+          if [ "$APK_KIND" = "release" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk dist-apk/cognos-android-release.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/cognos-android-debug.apk
+          fi
+          sha256sum dist-apk/*.apk > dist-apk/SHA256SUMS.txt
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cognos-apk-${{ env.APK_KIND }}
+          path: dist-apk/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+      - name: Assemble checksums + publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          find dist-artifacts -name 'cognos-*.tar.gz' -exec cp {} dist/ \\;
+          find dist-artifacts -name 'cognos-android-debug.apk' -exec cp {} dist/ \\;
+          find dist-artifacts -name 'cognos-android-release.apk' -exec cp {} dist/ \\;
+          (cd dist && sha256sum cognos-* > checksums.txt)
+          gh release create "$GITHUB_REF_NAME" --title "cognos $GITHUB_REF_NAME" --notes "Cognos 4.2.0 release." dist/*
