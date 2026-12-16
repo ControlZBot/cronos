@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/extract-and-build.yml"
       - "cognos-4.2.0-source.zip"
+      - "cognos-4.2.0-source.zip (1)"
       - "android/**"
   workflow_dispatch:
 
@@ -26,10 +27,12 @@ jobs:
           fetch-depth: 0
 
       - name: Verify source archive
-        if: hashFiles('cognos-4.2.0-source.zip') != ''
+        if: hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != ''
         run: |
-          test -s cognos-4.2.0-source.zip
-          unzip -tq cognos-4.2.0-source.zip
+          ARCHIVE='cognos-4.2.0-source.zip'
+          if [ ! -f "$ARCHIVE" ]; then ARCHIVE='cognos-4.2.0-source.zip (1)'; fi
+          test -s "$ARCHIVE"
+          unzip -tq "$ARCHIVE"
 
       - name: Extract and commit source
         if: hashFiles('cognos-4.2.0-source.zip') != ''
@@ -37,13 +40,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/cognos-source
-          unzip -oq cognos-4.2.0-source.zip -d /tmp/cognos-source
+          ARCHIVE='cognos-4.2.0-source.zip'
+          if [ ! -f "$ARCHIVE" ]; then ARCHIVE='cognos-4.2.0-source.zip (1)'; fi
+          test -s "$ARCHIVE"
+          unzip -oq "$ARCHIVE" -d /tmp/cognos-source
 
           # Keep the existing workflow files. GITHUB_TOKEN cannot push
           # modifications under .github/workflows.
           rsync -a             --exclude='.git/'             --exclude='cognos-4.2.0-source.zip'             --exclude='.github/workflows/'             /tmp/cognos-source/ ./
 
-          rm -f cognos-4.2.0-source.zip
+          rm -f 'cognos-4.2.0-source.zip' 'cognos-4.2.0-source.zip (1)'
           chmod +x android/gradlew
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
