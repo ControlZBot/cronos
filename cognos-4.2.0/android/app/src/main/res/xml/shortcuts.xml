@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.5 launcher shortcuts: reuse MainActivity deep links, no new permissions. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:shortcutShortLabel="Today"
+        android:shortcutLongLabel="cognos Today"
+        android:shortcutDisabledMessage="Open cognos first">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cognos://today"
+            android:targetPackage="com.cognos"
+            android:targetClass="com.cognos.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="inbox"
+        android:enabled="true"
+        android:shortcutShortLabel="Inbox"
+        android:shortcutLongLabel="cognos inbox"
+        android:shortcutDisabledMessage="Open cognos first">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cognos://inbox"
+            android:targetPackage="com.cognos"
+            android:targetClass="com.cognos.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="memory"
+        android:enabled="true"
+        android:shortcutShortLabel="Memory"
+        android:shortcutLongLabel="cognos memory"
+        android:shortcutDisabledMessage="Open cognos first">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cognos://memory"
+            android:targetPackage="com.cognos"
+            android:targetClass="com.cognos.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="assist"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="Assistant"
+        android:shortcutLongLabel="Open cognos assistant">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.cognos"
+            android:targetClass="com.cognos.AssistActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,37 @@
+# cognos — never commit secrets, runtime data, or downloaded SDKs/blobs.
+# (QAIRT zips are Qualcomm license-restricted: user-supplied only, never redistributed.)
+
+# Runtime data + secrets
+data/
+*.db
+*.db-shm
+*.db-wal
+token
+keystore.jks
+*.keystore
+
+# User downloads / models (fetched in-app via Store)
+uploads/
+models/
+*.gguf
+
+# Build outputs (rebuilt by CI / build-release.sh)
+dist/
+dist-apk/
+cognos-bin
+web/dist/
+node_modules/
+android/app/build/
+android/build/
+# Embedded daemon is built by CI into jniLibs; never commit the binary.
+android/app/src/main/jniLibs/**/*.so
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+
+# Misc
+.DS_Store
+*.part
+*.part2
+.polydev/
