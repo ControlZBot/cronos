@@ -413,9 +413,11 @@ fun ChatScreen(
                             },
                         )
                     } else {
-                        GlassIconButton(Icons.Outlined.Search, "Find in chat") {
-                            chatSearchOpen = true
-                        }
+                        GlassIconButton(
+                            Icons.Outlined.Search,
+                            "Find in chat",
+                            onClick = { chatSearchOpen = true },
+                        )
                     }
                     EcoMiniChip(mode = state.ecoMode, ecoState = state.ecoState, onClick = { vm.cycleEco() })
                     GlassIconButton(Icons.Outlined.GridView, "Sections", onOpenSections)
