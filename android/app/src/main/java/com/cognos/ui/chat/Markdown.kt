@@ -2,7 +2,14 @@ package com.cognos.ui.chat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -26,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.cognos.ui.components.ContentCard
 import com.cognos.ui.theme.CognosSpacing
 
 /**
@@ -38,6 +46,7 @@ sealed interface MdBlock {
     data class Paragraph(val text: String) : MdBlock
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Code(val text: String, val lang: String?) : MdBlock
+    data class Table(val headers: List<String>, val rows: List<List<String>>) : MdBlock
     data class BulletList(val items: List<String>) : MdBlock
     data class NumberedList(val items: List<String>) : MdBlock
     data class Quote(val text: String) : MdBlock
@@ -61,6 +70,18 @@ fun parseMarkdown(source: String): List<MdBlock> {
         val line = lines[i]
         val trimmed = line.trim()
         when {
+            trimmed.contains("|") && i + 1 < lines.size && isTableSeparator(lines[i + 1].trim()) -> {
+                flushPara()
+                val headers = splitTableCells(trimmed)
+                i += 2 // skip header and separator
+                val rows = mutableListOf<List<String>>()
+                while (i < lines.size && lines[i].trim().contains("|")) {
+                    val row = splitTableCells(lines[i].trim())
+                    if (row.isNotEmpty()) rows += row
+                    i++
+                }
+                blocks += MdBlock.Table(headers, rows)
+            }
             trimmed.startsWith("```") -> {
                 flushPara()
                 val lang = trimmed.removePrefix("```").trim().ifBlank { null }
@@ -114,6 +135,14 @@ fun parseMarkdown(source: String): List<MdBlock> {
     return blocks
 }
 
+private fun splitTableCells(line: String): List<String> =
+    line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
+
+private fun isTableSeparator(line: String): Boolean {
+    val cells = splitTableCells(line)
+    return cells.size >= 2 && cells.all { it.matches(Regex(":?-{3,}:?")) }
+}
+
 private fun isBullet(t: String) = t.startsWith("- ") || t.startsWith("* ") || t.startsWith("• ")
 private fun isNumbered(t: String): Boolean {
     val dot = t.indexOf('.')
@@ -163,6 +192,32 @@ fun inlineAnnotated(raw: String): AnnotatedString = buildAnnotatedString {
                 } else { append(raw[i]); i++ }
             }
             else -> { append(raw[i]); i++ }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableRow(
+    cells: List<String>,
+    columnCount: Int,
+    header: Boolean,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
+        repeat(columnCount) { index ->
+            val cell = cells.getOrNull(index).orEmpty()
+            Text(
+                inlineAnnotated(cell),
+                style = if (header) {
+                    MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    MaterialTheme.typography.bodySmall
+                },
+                color = if (header) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.width(144.dp).padding(horizontal = 10.dp, vertical = 9.dp),
+            )
         }
     }
 }
@@ -243,6 +298,29 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                     ),
                     modifier = Modifier.padding(start = CognosSpacing.md, bottom = CognosSpacing.sm),
                 )
+                is MdBlock.Table -> {
+                    val columnCount = maxOf(
+                        block.headers.size,
+                        block.rows.maxOfOrNull { it.size } ?: 0,
+                    )
+                    ContentCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            MarkdownTableRow(block.headers, columnCount, header = true)
+                            block.rows.forEachIndexed { index, cells ->
+                                Box(
+                                    Modifier
+                                        .width(144.dp * columnCount)
+                                        .height(0.5.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                )
+                                MarkdownTableRow(cells, columnCount, header = false)
+                            }
+                        }
+                    }
+                }
                 is MdBlock.Rule -> Text(
                     "— — —",
                     style = MaterialTheme.typography.bodySmall,
