@@ -81,7 +81,7 @@ func TestTopLevelRunAlwaysPerformsRegistryDiscovery(t *testing.T) {
 }
 
 func TestLegacyToolSchemaPreservesPrimitiveTypeHints(t *testing.T) {
-	schema := parseLegacyParams(`{"attachment_id":"integer","prompt?":"string","enabled?":"boolean","limit?":"number"}`)
+	schema := parseLegacyParams(`{"attachment_id":"integer","prompt?":"string","enabled?":"boolean","allow_nested?":false,"limit?":"number"}`)
 	var decoded struct {
 		Properties map[string]struct {
 			Type string `json:"type"`
@@ -94,6 +94,7 @@ func TestLegacyToolSchemaPreservesPrimitiveTypeHints(t *testing.T) {
 		"attachment_id": "integer",
 		"prompt": "string",
 		"enabled": "boolean",
+		"allow_nested": "boolean",
 		"limit": "number",
 	} {
 		if got := decoded.Properties[name].Type; got != want {
