@@ -409,7 +409,7 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 * **Acceptance:** no red brand colour left except recording/destructive/badge; assist overlay uses glass-style panel
   (translucent dark + hairline) consistent with the app.
 
-### [~] Step 10 — Chat deep polish (implementation present; CI gates passed; device QA pending)
+### [~] Step 10 — Chat deep polish (implementation present; APK/emulator pass; full Android gates pending)
 * **Files:** `ui/chat/ChatScreen.kt`, `ChatBubbles.kt`, `ChatComposer.kt`, `ChatTray.kt`,
   `ChatBlocks.kt`, `Markdown.kt`, `ChatViewModel.kt`; `ui/shell/AppShell.kt`.
 * **Implemented:** content cards for existing structured answer blocks; Markdown code labels/copy and pipe tables;
@@ -418,8 +418,8 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 * **Preserved:** streaming/typing indicator, orb, empty-state suggestions, day separators, scroll-to-latest,
   existing task composer and server action behaviour. No new chat rename/delete API or UI.
 * **Acceptance:** no legacy `GlassSurface` in the chat renderers and source split into
-  `ChatScreen/ChatComposer/ChatBubbles/ChatTray`; full Android CI gates passed, while emulator install/launch
-  and physical-device/accessibility verification remain.
+  `ChatScreen/ChatComposer/ChatBubbles/ChatTray`; debug APK assembly and emulator install/launch passed.
+  Dedicated lint/unit-test/assemble CI and physical-device/accessibility verification remain.
 * **Only if the Go side is extended:** chat rename/delete (needs new `PATCH/DELETE /api/v1/sessions/{id}`); otherwise don't add UI.
 
 ### [ ] Step 11 — Cleanup, QA, release
