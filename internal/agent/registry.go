@@ -258,6 +258,9 @@ func ValidateToolArgs(c ToolContract, args map[string]any) error {
 			}
 			continue
 		}
+		if !matchesSchemaType(f.Type, v) {
+			return fmt.Errorf("tool %s: argument %q must have type %s", c.Name, k, f.Type)
+		}
 		if len(f.Enum) > 0 {
 			s, _ := v.(string)
 			ok := false
@@ -278,6 +281,50 @@ func ValidateToolArgs(c ToolContract, args map[string]any) error {
 		}
 	}
 	return nil
+}
+
+
+func matchesSchemaType(want string, value any) bool {
+	switch want {
+	case "", "any":
+		return true
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "integer":
+		switch n := value.(type) {
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+			return true
+		case float32:
+			return float64(n) == float64(int64(n))
+		case float64:
+			return n == float64(int64(n))
+		default:
+			return false
+		}
+	case "number":
+		switch value.(type) {
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+			return true
+		default:
+			return false
+		}
+	case "array":
+		switch value.(type) {
+		case []any, []string, []map[string]any:
+			return true
+		default:
+			return false
+		}
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	default:
+		return true
+	}
 }
 
 func (f schemaField) EnumPresent() bool { return len(f.Enum) > 0 }
