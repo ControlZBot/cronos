@@ -277,6 +277,7 @@ fun AppShell(
 
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route?.substringBefore('?') ?: Routes.Chats
+    val isExpandedWindow = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val onChats = currentRoute == Routes.Chats
     val onChat = currentRoute == Routes.Chat
     val ownsChrome = onChats || onChat
@@ -379,19 +380,48 @@ fun AppShell(
                         popExitTransition = { fadeOut(tween(if (reducedMotion) 0 else 120)) },
                     ) {
                         composable(Routes.Chats) {
-                            ChatsScreen(
-                                state = chats,
-                                activeSessionId = chatState.sessionId,
-                                streaming = chatState.sending,
-                                orbPhase = orbPhase,
-                                approvalCount = approvalCount,
-                                inboxCount = inboxCount,
-                                onOpen = { id -> openChat(id) },
-                                onNew = { openChat(0L) },
-                                onOpenSections = { sectionsOpen = true },
-                                onOpenToday = { todayOpen = true },
-                                onRetry = { chatsVm.refresh() },
-                            )
+                            if (isExpandedWindow) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    ChatsScreen(
+                                        state = chats,
+                                        activeSessionId = chatState.sessionId,
+                                        streaming = chatState.sending,
+                                        orbPhase = orbPhase,
+                                        approvalCount = approvalCount,
+                                        inboxCount = inboxCount,
+                                        onOpen = { id -> chatVm.openSession(id) },
+                                        onNew = { chatVm.startBlank() },
+                                        onOpenSections = { sectionsOpen = true },
+                                        onOpenToday = { todayOpen = true },
+                                        onRetry = { chatsVm.refresh() },
+                                        modifier = Modifier.width(360.dp),
+                                    )
+                                    ChatScreen(
+                                        assistMode = assistMode,
+                                        approvalCount = approvalCount,
+                                        onOpenToday = { todayOpen = true },
+                                        onOpenApprovals = { go(Routes.Agent) },
+                                        vm = chatVm,
+                                        sessionArg = -1L,
+                                        onOpenSections = { sectionsOpen = true },
+                                        modifier = Modifier.weight(1f).fillMaxSize(),
+                                    )
+                                }
+                            } else {
+                                ChatsScreen(
+                                    state = chats,
+                                    activeSessionId = chatState.sessionId,
+                                    streaming = chatState.sending,
+                                    orbPhase = orbPhase,
+                                    approvalCount = approvalCount,
+                                    inboxCount = inboxCount,
+                                    onOpen = { id -> openChat(id) },
+                                    onNew = { openChat(0L) },
+                                    onOpenSections = { sectionsOpen = true },
+                                    onOpenToday = { todayOpen = true },
+                                    onRetry = { chatsVm.refresh() },
+                                )
+                            }
                         }
                         composable(
                             route = CHAT_ROUTE,
@@ -402,16 +432,45 @@ fun AppShell(
                                 },
                             ),
                         ) { entry ->
-                            ChatScreen(
-                                assistMode = assistMode,
-                                approvalCount = approvalCount,
-                                onOpenToday = { todayOpen = true },
-                                onOpenApprovals = { go(Routes.Agent) },
-                                vm = chatVm,
-                                sessionArg = entry.arguments?.getLong("session") ?: -1L,
-                                onBack = { if (!navController.popBackStack()) go(Routes.Chats) },
-                                onOpenSections = { sectionsOpen = true },
-                            )
+                            if (isExpandedWindow) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    ChatsScreen(
+                                        state = chats,
+                                        activeSessionId = chatState.sessionId,
+                                        streaming = chatState.sending,
+                                        orbPhase = orbPhase,
+                                        approvalCount = approvalCount,
+                                        inboxCount = inboxCount,
+                                        onOpen = { id -> chatVm.openSession(id) },
+                                        onNew = { chatVm.startBlank() },
+                                        onOpenSections = { sectionsOpen = true },
+                                        onOpenToday = { todayOpen = true },
+                                        onRetry = { chatsVm.refresh() },
+                                        modifier = Modifier.width(360.dp),
+                                    )
+                                    ChatScreen(
+                                        assistMode = assistMode,
+                                        approvalCount = approvalCount,
+                                        onOpenToday = { todayOpen = true },
+                                        onOpenApprovals = { go(Routes.Agent) },
+                                        vm = chatVm,
+                                        sessionArg = entry.arguments?.getLong("session") ?: -1L,
+                                        onOpenSections = { sectionsOpen = true },
+                                        modifier = Modifier.weight(1f).fillMaxSize(),
+                                    )
+                                }
+                            } else {
+                                ChatScreen(
+                                    assistMode = assistMode,
+                                    approvalCount = approvalCount,
+                                    onOpenToday = { todayOpen = true },
+                                    onOpenApprovals = { go(Routes.Agent) },
+                                    vm = chatVm,
+                                    sessionArg = entry.arguments?.getLong("session") ?: -1L,
+                                    onBack = { if (!navController.popBackStack()) go(Routes.Chats) },
+                                    onOpenSections = { sectionsOpen = true },
+                                )
+                            }
                         }
                         composable(Routes.Memory) { MemoryScreen() }
                         composable(Routes.Agent) { AgentScreen() }
