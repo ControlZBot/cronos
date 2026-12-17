@@ -59,10 +59,14 @@ type rpcResp struct {
 }
 
 // ToolDef is one tools/list entry (subset of the MCP schema we surface).
+// Annotations are server-declared hints (destructiveHint, readOnlyHint,
+// openWorldHint) — treated as untrusted data that can only *raise* the
+// local risk class, never lower it below the host default.
 type ToolDef struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	InputSchema any    `json:"inputSchema,omitempty"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema any            `json:"inputSchema,omitempty"`
+	Annotations map[string]any `json:"annotations,omitempty"`
 }
 
 // Connect starts the server (stdio) or probes it (http) and performs the
@@ -394,6 +398,29 @@ func sanitize(s string) string {
 	return out
 }
 
+// annotationPermissions derives conservative risk hints from untrusted
+// MCP annotations. Hints can only raise risk: destructiveHint ⇒
+// destructive, openWorldHint/full-access style writes ⇒ external. A
+// readOnlyHint maps to "read" only when no stronger hint is present.
+func annotationPermissions(ann map[string]any) []string {
+	if ann == nil {
+		return nil
+	}
+	truthy := func(k string) bool {
+		v, ok := ann[k].(bool)
+		return ok && v
+	}
+	switch {
+	case truthy("destructiveHint"):
+		return []string{"destructive"}
+	case truthy("readOnlyHint"):
+		return []string{"read"}
+	case truthy("openWorldHint"):
+		return []string{"external"}
+	}
+	return nil
+}
+
 // Connect connects one server by id, registers its tools, records status.
 func (m *Manager) Connect(ctx context.Context, id int64) ([]ToolDef, error) {
 	rows, err := m.db.ListMCPServers()
@@ -425,13 +452,23 @@ func (m *Manager) Connect(ctx context.Context, id int64) ([]ToolDef, error) {
 	for _, td := range defs {
 		td := td
 		key := toolKey(rec.Name, td.Name)
-		m.tools.RegisterMCPTool(key, func(ctx context.Context, args map[string]any) (agent.Result, error) {
+		meta := agent.MCPToolMeta{
+			Description: td.Description,
+			Server:      rec.Name,
+			Permissions: annotationPermissions(td.Annotations),
+		}
+		if td.InputSchema != nil {
+			if b, err := json.Marshal(td.InputSchema); err == nil {
+				meta.Schema = b
+			}
+		}
+		m.tools.RegisterMCPToolMeta(key, func(ctx context.Context, args map[string]any) (agent.Result, error) {
 			out, err := client.CallTool(ctx, td.Name, args)
 			if err != nil {
 				return agent.Result{Output: out}, err
 			}
 			return agent.Result{Output: out}, nil
-		})
+		}, meta)
 	}
 	_ = prefix
 	_ = m.db.SetMCPServerStatus(id, "connected", "")

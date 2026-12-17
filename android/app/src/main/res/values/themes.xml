@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose host theme: plain platform theme (no AppCompat). Window and
+         system bars use the app's Backdrop (#07080A) so cold start never
+         flashes white/black and matches the first Compose frame. -->
+    <style name="Theme.Cognos" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/cronos_backdrop</item>
+        <item name="android:colorAccent">@color/cronos_accent</item>
+        <item name="android:statusBarColor">@color/cronos_backdrop</item>
+        <item name="android:navigationBarColor">@color/cronos_backdrop</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

@@ -108,9 +108,13 @@ func ReadThermal() (zones map[string]float64, maxC float64, ok bool) {
 			continue
 		}
 		name := filepath.Base(filepath.Dir(p))
-		zones[name] = round1(c)
-		if c > maxC {
-			maxC = c
+		rounded := round1(c)
+		zones[name] = rounded
+		// The returned max must be consistent with the rounded zone values
+		// callers/tests compare against; using the raw value here made a
+		// 61.06 raw max look smaller than its own 61.1 rounded zone.
+		if rounded > maxC {
+			maxC = rounded
 		}
 	}
 	return zones, maxC, len(zones) > 0

@@ -4,9 +4,10 @@
     <shortcut
         android:shortcutId="today"
         android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
         android:shortcutShortLabel="@string/shortcut_today_short"
         android:shortcutLongLabel="@string/shortcut_today_long"
-        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="android.intent.action.VIEW"
             android:data="cognos://today"
@@ -17,9 +18,10 @@
     <shortcut
         android:shortcutId="inbox"
         android:enabled="true"
+        android:icon="@drawable/ic_shortcut_inbox"
         android:shortcutShortLabel="@string/shortcut_inbox_short"
         android:shortcutLongLabel="@string/shortcut_inbox_long"
-        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="android.intent.action.VIEW"
             android:data="cognos://inbox"
@@ -30,9 +32,10 @@
     <shortcut
         android:shortcutId="memory"
         android:enabled="true"
+        android:icon="@drawable/ic_shortcut_memory"
         android:shortcutShortLabel="@string/shortcut_memory_short"
         android:shortcutLongLabel="@string/shortcut_memory_long"
-        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="android.intent.action.VIEW"
             android:data="cognos://memory"
@@ -44,8 +47,8 @@
         android:shortcutId="assist"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_assistant_short"
-        android:shortcutLongLabel="@string/shortcut_assistant_long">
+        android:shortcutShortLabel="@string/shortcut_assist_short"
+        android:shortcutLongLabel="@string/shortcut_assist_long">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.cognos"

@@ -10,36 +10,58 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Release pass: per-tap camera capture (chat tray + assistant pill). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- v4 optional floating bubble (opt-in only; Settings → Display over other apps) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".CognosApp"
-        android:label="cognos"
+        android:label="Cronos"
         android:allowBackup="false"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Cognos"
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Cognos.Splash"
+            android:enableOnBackInvokedCallback="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- v3.5 quick actions: cognos://today|inbox|memory (no new permissions) -->
+            <!-- Quick actions: cronos://today|inbox|memory (legacy cognos:// kept as migration aliases) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cronos" android:host="today" />
+                <data android:scheme="cronos" android:host="inbox" />
+                <data android:scheme="cronos" android:host="memory" />
+                <data android:scheme="cronos" android:host="vault" />
+                <data android:scheme="cronos" android:host="assist" />
+                <data android:scheme="cronos" android:host="onboarding" />
+                <data android:scheme="cronos" android:host="settings" />
+                <data android:scheme="cronos" android:host="knowledge" />
+                <data android:scheme="cronos" android:host="profile" />
+                <data android:scheme="cronos" android:host="memories" />
                 <data android:scheme="cognos" android:host="today" />
                 <data android:scheme="cognos" android:host="inbox" />
                 <data android:scheme="cognos" android:host="memory" />
                 <data android:scheme="cognos" android:host="vault" />
                 <data android:scheme="cognos" android:host="assist" />
+                <data android:scheme="cognos" android:host="onboarding" />
+                <data android:scheme="cognos" android:host="settings" />
+                <data android:scheme="cognos" android:host="knowledge" />
+                <data android:scheme="cognos" android:host="profile" />
+                <data android:scheme="cognos" android:host="memories" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-            <!-- Share target: "Share to cognos" from any app -->
+            <!-- Share target: "Share to Cronos" from any app -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -53,7 +75,7 @@
             </intent-filter>
         </activity>
 
-        <!-- v3.6 assistant entry: ACTION_ASSIST / voice command / cognos://assist.
+        <!-- v3.6 assistant entry: ACTION_ASSIST / voice command / cronos://assist (legacy cognos:// alias kept).
              No UI of its own — forwards to MainActivity #/chat?assist=1. -->
         <activity
             android:name=".AssistActivity"
@@ -71,6 +93,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cronos" android:host="assist" />
                 <data android:scheme="cognos" android:host="assist" />
             </intent-filter>
         </activity>
@@ -79,7 +102,7 @@
              no wake-word; session hands off to AssistActivity). -->
         <service
             android:name=".CognosVoiceInteractionService"
-            android:label="cognos assistant"
+            android:label="Cronos assistant"
             android:permission="android.permission.BIND_VOICE_INTERACTION"
             android:exported="true">
             <intent-filter>
@@ -94,12 +117,12 @@
             android:permission="android.permission.BIND_VOICE_INTERACTION"
             android:exported="true" />
 
-        <!-- v3.7 QS tile fallback: "Ask cognos" when the OEM ignores
+        <!-- v3.7 QS tile fallback: "Ask Cronos" when the OEM ignores
              the default-assistant role. -->
         <service
             android:name=".CognosTileService"
-            android:label="Ask cognos"
-            android:icon="@mipmap/ic_launcher"
+            android:label="Ask Cronos"
+            android:icon="@drawable/ic_stat_cronos"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
             <intent-filter>
@@ -107,11 +130,11 @@
             </intent-filter>
         </service>
 
-        <!-- v3.7 home-screen widget: Ask cognos / Today launch actions. -->
+        <!-- v3.7 home-screen widget: Ask Cronos / Today launch actions. -->
         <receiver
             android:name=".CognosWidgetProvider"
             android:exported="true"
-            android:label="cognos">
+            android:label="Cronos">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -131,6 +154,17 @@
             android:name=".CognosBubbleService"
             android:exported="false" />
 
+        <!-- Release pass: camera captures (cache/camera) shared via picker/intents -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Restart after reboot -->
         <receiver
             android:name=".BootReceiver"
@@ -143,7 +177,7 @@
         <!-- Optional: real device notifications into the daemon (user grant) -->
         <service
             android:name=".CognosNotificationListener"
-            android:label="cognos notifications"
+            android:label="Cronos notifications"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="false">
             <intent-filter>

@@ -76,9 +76,12 @@ type Tools struct {
 	mu          sync.RWMutex
 	custom      map[string]*CustomTool
 	mcpTools    map[string]MCPToolFunc
+	mcpMeta     map[string]MCPToolMeta
 	skills      map[string]SkillRunner
 	linuxExecFn func(ctx context.Context, cmd string, timeout time.Duration) (Result, error)
 	onToolUse   func(tool string, success bool) // per-tool usage ledger hook
+	// facadeHooks (Cronos Stage 3): backend seams for facade tools.
+	facadeHooks FacadeHooks
 }
 
 // MCPToolFunc invokes one MCP tool (wired by internal/mcp).
@@ -92,8 +95,65 @@ type Result struct {
 	Output string
 }
 
-// Run dispatches a tool by name with JSON-ish args.
+// Run dispatches a tool by name with JSON-ish args. Cronos Stage 3 gate:
+// strict contract validation, then trust/policy, then execution. Denials
+// are errors the planner sees (and the run trace records) — never silent
+// execution and never silent drops.
 func (t *Tools) Run(ctx context.Context, name string, args map[string]any) (Result, error) {
+	return t.runGated(ctx, name, args)
+}
+
+func (t *Tools) runGated(ctx context.Context, name string, args map[string]any) (Result, error) {
+	if args == nil {
+		args = map[string]any{}
+	}
+	// Resolve the contract from the registry when the tool is listed;
+	// unlisted dynamic tools still pass through with a permissive schema.
+	var contract ToolContract
+	found := false
+	for _, info := range t.ListTools() {
+		if info.Name == name {
+			contract = t.contractFor(info)
+			found = true
+			break
+		}
+	}
+	if found {
+		if err := ValidateToolArgs(contract, args); err != nil {
+			if t.onToolUse != nil {
+				t.onToolUse(name, false)
+			}
+			return Result{}, err
+		}
+		if err := CheckTrust(ctx, contract, args); err != nil {
+			if t.onToolUse != nil {
+				t.onToolUse(name, false)
+			}
+			return Result{}, err
+		}
+	}
+	// Destructive gate: snapshot BEFORE execution (never after — the
+	// pre-change state is the whole point), then run, then label.
+	snapLabel := ""
+	if found && contract.Risk == RiskDestructive {
+		label, serr := snapshotLabel(ctx, contract, args)
+		if serr != nil {
+			if t.onToolUse != nil {
+				t.onToolUse(name, false)
+			}
+			return Result{}, fmt.Errorf("snapshot failed before %s: %w", name, serr)
+		}
+		snapLabel = label
+	}
+	res, err := t.runUngated(ctx, name, args)
+	if err == nil && snapLabel != "" {
+		res.Output += fmt.Sprintf("\n[snapshot: %s — restore available via POST /api/v1/snapshots/%s/restore]", snapLabel, snapLabel)
+	}
+	return res, err
+}
+
+// runUngated is the historical dispatch body (scope + eco walls inside).
+func (t *Tools) runUngated(ctx context.Context, name string, args map[string]any) (Result, error) {
 	// v4 child scope: a subagent may only call its allowed set. Enforced
 	// here as well as in the loop so __batch__ and nested paths are covered.
 	if sc, ok := scopeOf(ctx); ok && sc.allowed != nil && !sc.allowed[name] {
@@ -283,6 +343,45 @@ func (t *Tools) Run(ctx context.Context, name string, args map[string]any) (Resu
 			b.WriteString("(none)\n")
 		}
 		return Result{Output: b.String()}, nil
+	case "file_recall", "conversation_recall":
+		q := str("query")
+		if q == "" {
+			q = str("q")
+		}
+		if q == "" {
+			return Result{}, fmt.Errorf("query required")
+		}
+		lim := int(num("limit", 9))
+		if lim < 1 || lim > 20 {
+			lim = 9
+		}
+		hits, _, err := t.DB.SearchHybridWithEmbedder(q, lim, 60, nil, "")
+		if err != nil {
+			return Result{}, err
+		}
+		// Filename sweep (attachments matched by name tokens).
+		hits = append(t.DB.AttachmentRecallHits(q, lim, false), hits...)
+		var b strings.Builder
+		if len(hits) == 0 {
+			return Result{Output: "(no matching files or conversations found)"}, nil
+		}
+		n := 0
+		for _, h := range hits {
+			who := h.Source
+			if h.DocumentID > 0 {
+				who = fmt.Sprintf("document #%d (%s)", h.DocumentID, h.Source)
+			}
+			if h.EpisodeID > 0 {
+				who = fmt.Sprintf("conversation episode #%d", h.EpisodeID)
+			}
+			prev := h.Text
+			if len(prev) > 240 {
+				prev = prev[:240] + "…"
+			}
+			fmt.Fprintf(&b, "%d. [%s] %s\n", n+1, who, prev)
+			n++
+		}
+		return Result{Output: b.String()}, nil
 	case "ingest_text":
 		title, text := str("title"), str("text")
 		if text == "" {
@@ -365,6 +464,13 @@ func (t *Tools) Run(ctx context.Context, name string, args map[string]any) (Resu
 		}
 		return t.LinuxSessionFn(ctx, str("action"), str("name"), str("cmd"), int(num("timeout_s", 60)))
 	default:
+		// Cronos facade tools (Stage 3) dispatch before dynamic registries.
+		if res, handled, ferr := t.runFacade(ctx, name, args); handled {
+			if ferr != nil {
+				return Result{}, ferr
+			}
+			return res, nil
+		}
 		// Dynamic registries: custom manifest tools, MCP, skills-as-tools.
 		t.mu.RLock()
 		ct, hasCustom := t.custom[name]
@@ -428,14 +534,38 @@ func (t *Tools) UnregisterCustom(name string) {
 	delete(t.custom, name)
 }
 
+// MCPToolMeta carries server-declared tool metadata into the registry.
+// Descriptions/schemas are untrusted data: they inform the model text but
+// strict validation still runs against the registered schema, and risk
+// hints can only raise the local risk class.
+type MCPToolMeta struct {
+	Description string
+	Schema      json.RawMessage
+	Permissions []string // derived hints: destructive|external|read
+	Server      string
+}
+
 // RegisterMCPTool installs one `mcp_<server>_<tool>` dispatch.
 func (t *Tools) RegisterMCPTool(name string, fn MCPToolFunc) {
+	t.registerMCPToolMeta(name, fn, MCPToolMeta{})
+}
+
+// RegisterMCPToolMeta installs an MCP tool with its declared metadata.
+func (t *Tools) RegisterMCPToolMeta(name string, fn MCPToolFunc, meta MCPToolMeta) {
+	t.registerMCPToolMeta(name, fn, meta)
+}
+
+func (t *Tools) registerMCPToolMeta(name string, fn MCPToolFunc, meta MCPToolMeta) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.mcpTools == nil {
 		t.mcpTools = map[string]MCPToolFunc{}
 	}
+	if t.mcpMeta == nil {
+		t.mcpMeta = map[string]MCPToolMeta{}
+	}
 	t.mcpTools[name] = fn
+	t.mcpMeta[name] = meta
 }
 
 // UnregisterMCPTools removes all tools of one server (prefix match).
@@ -445,6 +575,7 @@ func (t *Tools) UnregisterMCPTools(prefix string) {
 	for k := range t.mcpTools {
 		if strings.HasPrefix(k, prefix) {
 			delete(t.mcpTools, k)
+			delete(t.mcpMeta, k)
 		}
 	}
 }
@@ -478,11 +609,15 @@ func (t *Tools) SetLinuxExec(fn func(ctx context.Context, cmd string, timeout ti
 type ToolInfo struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
-	Source      string   `json:"source"` // builtin|custom|mcp|skill
+	Source      string   `json:"source"` // builtin|custom|mcp|skill|facade
 	Parameters  string   `json:"parameters,omitempty"`
 	Runtime     string   `json:"runtime,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
 	Server      string   `json:"server,omitempty"`
+	// Cronos Stage 3 strict contract fields.
+	Risk   string          `json:"risk,omitempty"`
+	Scope  string          `json:"scope,omitempty"`
+	Schema json.RawMessage `json:"input_schema,omitempty"`
 }
 
 // ListTools returns the full registry (built-ins + dynamic), sorted by name.
@@ -493,6 +628,7 @@ func (t *Tools) ListTools() []ToolInfo {
 		{Name: "http_fetch", Description: "fetch a public URL as text (SSRF-guarded)", Source: "builtin", Parameters: `{"url":"string"}`},
 		{Name: "web_search", Description: "web search via configured endpoint", Source: "builtin", Parameters: `{"query":"string"}`},
 		{Name: "memory_search", Description: "search the memory vault", Source: "builtin", Parameters: `{"query":"string","limit?":6}`},
+		{Name: "file_recall", Description: "find past files/conversations matching a query (grouped candidates with previews; ask the user to pick when ambiguous)", Source: "builtin", Parameters: `{"query":"string","limit?":9}`},
 		{Name: "graph_list", Description: "list active facts", Source: "builtin", Parameters: `{"subject?":"string","predicate?":"string"}`},
 		{Name: "graph_upsert", Description: "store a fact", Source: "builtin", Parameters: `{"subject":"string","predicate":"string","object":"string","kind?":"value"}`},
 		{Name: "task_note", Description: "save a note", Source: "builtin", Parameters: `{"text":"string"}`},
@@ -517,7 +653,7 @@ func (t *Tools) ListTools() []ToolInfo {
 		{Name: "calendar_list", Description: "list upcoming calendar events (device bridge)", Source: "builtin", Parameters: `{"days?":7}`},
 		{Name: "calendar_create", Description: "create a calendar event (device bridge)", Source: "builtin", Parameters: `{"title":"string","start_ms":0,"end_ms?":0}`},
 		{Name: "contacts_search", Description: "search device contacts (device bridge)", Source: "builtin", Parameters: `{"query":"string"}`},
-		{Name: "notification_history", Description: "recall notifications cognos sent", Source: "builtin", Parameters: `{"limit?":20}`},
+		{Name: "notification_history", Description: "recall notifications Cronos sent", Source: "builtin", Parameters: `{"limit?":20}`},
 	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -528,23 +664,56 @@ func (t *Tools) ListTools() []ToolInfo {
 		})
 	}
 	for name := range t.mcpTools {
-		out = append(out, ToolInfo{Name: name, Description: "MCP tool (see server tools/list)", Source: "mcp"})
+		meta := t.mcpMeta[name]
+		desc := meta.Description
+		if desc == "" {
+			desc = "MCP tool (see server tools/list)"
+		}
+		ti := ToolInfo{Name: name, Description: desc, Source: "mcp", Server: meta.Server, Permissions: meta.Permissions}
+		if len(meta.Schema) > 0 {
+			ti.Schema = meta.Schema
+		}
+		out = append(out, ti)
 	}
 	for name := range t.skills {
 		out = append(out, ToolInfo{Name: name, Description: "saved skill (replayable run template)", Source: "skill"})
 	}
+	// Cronos facade tools (Stage 3): thin wrappers over existing services.
+	seenFacade := map[string]bool{}
+	for _, fi := range t.facadeToolInfos() {
+		dup := false
+		for _, existing := range out {
+			if existing.Name == fi.Name {
+				dup = true
+				break
+			}
+		}
+		if !dup && !seenFacade[fi.Name] {
+			out = append(out, fi)
+			seenFacade[fi.Name] = true
+		}
+	}
 	for i := range out {
 		out[i].Description += TierHint(out[i].Name)
+		c := t.contractFor(out[i])
+		out[i].Risk = string(c.Risk)
+		out[i].Scope = c.Scope
+		out[i].Schema = c.Schema
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-// promptCatalog renders the tool list for the agent system prompt.
+// promptCatalog renders the compact contract index for the agent system
+// prompt. Full strict schemas are enforced server-side (Contracts) and
+// sent natively where the provider supports tool calling; dumping every
+// schema as text would burn small-model context without adding safety.
 func (t *Tools) promptCatalog() string {
 	var b strings.Builder
 	for _, ti := range t.ListTools() {
-		if ti.Parameters != "" {
+		if ti.Risk != "" {
+			fmt.Fprintf(&b, "- %s [%s] %s — %s\n", ti.Name, ti.Risk, ti.Parameters, ti.Description)
+		} else if ti.Parameters != "" {
 			fmt.Fprintf(&b, "- %s %s — %s\n", ti.Name, ti.Parameters, ti.Description)
 		} else {
 			fmt.Fprintf(&b, "- %s — %s\n", ti.Name, ti.Description)
@@ -561,7 +730,9 @@ func (t *Tools) promptCatalogScoped(allowed map[string]bool) string {
 		if allowed != nil && !allowed[ti.Name] {
 			continue
 		}
-		if ti.Parameters != "" {
+		if ti.Risk != "" {
+			fmt.Fprintf(&b, "- %s [%s] %s — %s\n", ti.Name, ti.Risk, ti.Parameters, ti.Description)
+		} else if ti.Parameters != "" {
 			fmt.Fprintf(&b, "- %s %s — %s\n", ti.Name, ti.Parameters, ti.Description)
 		} else {
 			fmt.Fprintf(&b, "- %s — %s\n", ti.Name, ti.Description)

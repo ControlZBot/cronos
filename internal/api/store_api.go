@@ -36,6 +36,8 @@ type catalogItemView struct {
 	// v4.1 measured tok/s for this exact model on this device (absent
 	// until real runs exist — see MeasuredTokS).
 	MeasuredTokS *store.MeasuredModel `json:"measured_tok_s,omitempty"`
+	// Release pass: RAM-need estimate (~0.6 GB/1B Q4 + headroom).
+	EstRAMMB int64 `json:"est_ram_mb,omitempty"`
 }
 
 func (s *Server) storeCatalog(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +81,7 @@ func (s *Server) storeCatalog(w http.ResponseWriter, r *http.Request) {
 			tier, tokS, _ := tierForParams(it.Params)
 			v.ModelTier = tier
 			v.EstTokS = tokS
+			v.EstRAMMB = estRAMMBForParams(it.Params)
 			if mm, ok := measuredByModel[it.ID]; ok {
 				v.MeasuredTokS = mm
 			} else if mm, ok := measuredByModel[it.Filename]; ok {
@@ -546,12 +549,15 @@ func (s *Server) onboardingInstall(w http.ResponseWriter, r *http.Request) {
 // ---------- backup / restore ----------
 
 type backupManifest struct {
-	App       string            `json:"app"`
-	Format    int               `json:"format"`
-	CreatedAt string            `json:"created_at"`
-	Counts    map[string]int64  `json:"counts"`
-	Settings  map[string]string `json:"settings"`
-	Note      string            `json:"note"`
+	App              string            `json:"app"`
+	Format           int               `json:"format"`
+	CreatedAt        string            `json:"created_at"`
+	Counts           map[string]int64  `json:"counts"`
+	Settings         map[string]string `json:"settings"`
+	Note             string            `json:"note"`
+	ModelsIncluded   bool              `json:"models_included"`
+	ModelsNote       string            `json:"models_note,omitempty"`
+	WorkspaceSkipped bool              `json:"workspace_skipped,omitempty"`
 }
 
 func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request) {
@@ -600,15 +606,20 @@ func (s *Server) backupDownload(w http.ResponseWriter, r *http.Request) {
 		counts[tbl] = n
 	}
 	settings, _ := s.DB.AllSettings()
+	attFiles, wsFiles, wsSkipped := s.backupFileCounts()
+	counts["attachments"] = attFiles
+	counts["workspace_files"] = wsFiles
 	manifest := backupManifest{
-		App: "cognos", Format: 1, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		Counts: counts, Settings: settings,
-		Note: "cognos.db is a VACUUM snapshot of the vault. Restore via POST /api/v1/backup/import. Provider API keys are inside the DB — treat this file as secret.",
+		App: "cronos", Format: 2, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Counts: counts, Settings: settings, WorkspaceSkipped: wsSkipped,
+		ModelsIncluded: false,
+		ModelsNote:     "Model weights are NOT included (re-download them after restore) — everything else is: vault DB, attachments, Linux workspace files.",
+		Note:           "cronos.db is a VACUUM snapshot of the vault. Restore via POST /api/v1/backup/import. Provider API keys are inside the DB — treat this file as secret. Connector credentials are encrypted with the .cronos-vault-key file (NOT in this backup) — reconnect connectors after restoring on a new device.",
 	}
 	mb, _ := json.MarshalIndent(manifest, "", "  ")
 
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="cognos-backup.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="cronos-backup.zip"`)
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 	if err := s.writeBackupEntries(zw, snapPath, mb); err != nil {
@@ -624,9 +635,12 @@ func (s *Server) writeBackupZip(dst *bytes.Buffer) error {
 		return fmt.Errorf("snapshot: %w", err)
 	}
 	defer os.Remove(snapPath)
+	_, _, wsSkipped := s.backupFileCounts()
 	manifest := backupManifest{
-		App: "cognos", Format: 1, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		Note: "encrypted cognos backup (AES-256-GCM, PBKDF2-HMAC-SHA256 210k iters)",
+		App: "cronos", Format: 2, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		WorkspaceSkipped: wsSkipped, ModelsIncluded: false,
+		ModelsNote: "Model weights are NOT included (re-download them after restore).",
+		Note:       "encrypted Cronos backup (AES-256-GCM, PBKDF2-HMAC-SHA256 210k iters). Connector credentials need the .cronos-vault-key file to decrypt — reconnect after restoring on a new device.",
 	}
 	mb, _ := json.MarshalIndent(manifest, "", "  ")
 	zw := zip.NewWriter(dst)
@@ -649,7 +663,7 @@ func (s *Server) writeBackupEntries(zw *zip.Writer, snapPath string, manifestJSO
 		return err
 	}
 	defer df.Close()
-	dw, err := zw.Create("cognos.db")
+	dw, err := zw.Create("cronos.db")
 	if err != nil {
 		return err
 	}
@@ -660,7 +674,84 @@ func (s *Server) writeBackupEntries(zw *zip.Writer, snapPath string, manifestJSO
 		tw, _ := zw.Create("token")
 		_, _ = tw.Write(tb)
 	}
+	// v2: attachment files (bytes referenced by the DB rows).
+	attDir := filepath.Join(s.Cfg.DataDir, "attachments")
+	if entries, err := os.ReadDir(attDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			if err := addFileToZip(zw, "attachments/"+e.Name(), filepath.Join(attDir, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	// v2: Linux workspace subtree (<data>/workspace) — user/agent files.
+	wsDir := filepath.Join(s.Cfg.DataDir, "workspace")
+	_, _, wsSkipped := s.backupFileCounts()
+	if !wsSkipped {
+		var total int64
+		_ = filepath.WalkDir(wsDir, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			rel, rerr := filepath.Rel(wsDir, p)
+			if rerr != nil || strings.HasPrefix(rel, "..") {
+				return nil
+			}
+			info, ierr := d.Info()
+			if ierr != nil {
+				return nil
+			}
+			total += info.Size()
+			if total > (1 << 30) {
+				return filepath.SkipAll
+			}
+			return addFileToZip(zw, "workspace/"+filepath.ToSlash(rel), p)
+		})
+	}
 	return nil
+}
+
+const backupWorkspaceCap = 1 << 30
+
+func addFileToZip(zw *zip.Writer, name, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	w, err := zw.Create(name)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, f)
+	return err
+}
+
+// backupFileCounts: (attachment files, workspace files, workspaceSkipped).
+func (s *Server) backupFileCounts() (int64, int64, bool) {
+	var att int64
+	if entries, err := os.ReadDir(filepath.Join(s.Cfg.DataDir, "attachments")); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				att++
+			}
+		}
+	}
+	var ws int64
+	var wsBytes int64
+	_ = filepath.WalkDir(filepath.Join(s.Cfg.DataDir, "workspace"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		ws++
+		if info, ierr := d.Info(); ierr == nil {
+			wsBytes += info.Size()
+		}
+		return nil
+	})
+	return att, ws, wsBytes > backupWorkspaceCap
 }
 
 func (s *Server) backupImport(w http.ResponseWriter, r *http.Request) {
@@ -723,14 +814,14 @@ func (s *Server) backupImport(w http.ResponseWriter, r *http.Request) {
 	var manifestOK bool
 	for _, f := range zr.File {
 		switch f.Name {
-		case "cognos.db":
+		case "cronos.db", "cognos.db": // legacy entry accepted during migration
 			dbEntry = f
 		case "manifest.json":
 			manifestOK = true
 		}
 	}
 	if dbEntry == nil {
-		writeErr(w, 400, "bad_zip", "backup has no cognos.db")
+		writeErr(w, 400, "bad_zip", "backup has no cronos.db")
 		return
 	}
 	// Stage + validate (must open as SQLite with our tables) before replacing.
@@ -758,7 +849,7 @@ func (s *Server) backupImport(w http.ResponseWriter, r *http.Request) {
 	// Validate by opening read-only and probing the schema version table.
 	if !validateStagedDB(staged) {
 		_ = os.Remove(staged)
-		writeErr(w, 400, "bad_db", "staged cognos.db fails schema validation (not a cognos backup?)")
+		writeErr(w, 400, "bad_db", "staged cronos.db fails schema validation (not a Cronos backup?)")
 		return
 	}
 	// Swap: current DB is quarantined, staged becomes live. The daemon must
@@ -767,7 +858,7 @@ func (s *Server) backupImport(w http.ResponseWriter, r *http.Request) {
 	// replace files, tell the client a restart is required, and exit-code
 	// the process via a delayed os.Exit is too magical — instead return a
 	// clear "restart_required" so wrappers/systemd/proot supervisors relaunch.
-	quarantine := filepath.Join(s.Cfg.DataDir, "cognos.db.pre-restore-"+time.Now().Format("150405"))
+	quarantine := filepath.Join(s.Cfg.DataDir, "cronos.db.pre-restore-"+time.Now().Format("150405"))
 	_ = s.DB.SQL().Close()
 	for _, suf := range []string{"", "-wal", "-shm"} {
 		_ = os.Rename(s.Cfg.DBPath+suf, quarantine+suf)
@@ -776,10 +867,66 @@ func (s *Server) backupImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "restore_failed", "swap: "+err.Error())
 		return
 	}
+	// v2: extract attachment/workspace files with zip-slip guards
+	// (entries whose cleaned path escapes the target root are skipped
+	// and counted — never written outside).
+	var attN, wsN, skipped int64
+	for _, f := range zr.File {
+		var root, prefix string
+		switch {
+		case strings.HasPrefix(f.Name, "attachments/"):
+			root, prefix = filepath.Join(s.Cfg.DataDir, "attachments"), "attachments/"
+		case strings.HasPrefix(f.Name, "workspace/"):
+			root, prefix = filepath.Join(s.Cfg.DataDir, "workspace"), "workspace/"
+		default:
+			continue
+		}
+		rel := strings.TrimPrefix(f.Name, prefix)
+		escapes := false
+		for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+			if seg == ".." {
+				escapes = true
+			}
+		}
+		clean := filepath.Clean("/" + filepath.ToSlash(rel))
+		dest := filepath.Join(root, clean)
+		if rel == "" || escapes || !strings.HasPrefix(dest, root) {
+			skipped++
+			continue
+		}
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			skipped++
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			skipped++
+			continue
+		}
+		out, err := os.Create(dest)
+		if err != nil {
+			rc.Close()
+			skipped++
+			continue
+		}
+		_, _ = io.Copy(out, rc)
+		out.Close()
+		rc.Close()
+		if strings.HasPrefix(f.Name, "attachments/") {
+			attN++
+		} else {
+			wsN++
+		}
+	}
 	writeJSON(w, 200, map[string]any{
 		"restored": true, "manifest_present": manifestOK,
+		"attachments_restored": attN, "workspace_files_restored": wsN,
+		"entries_skipped":  skipped,
 		"restart_required": true,
-		"note":             "vault files replaced (previous DB kept as cognos.db.pre-restore-*). Restart cognos to load the restored vault.",
+		"note":             "vault files replaced (previous DB kept as cronos.db.pre-restore-*). Restart Cronos to load the restored vault.",
 	})
 }
 

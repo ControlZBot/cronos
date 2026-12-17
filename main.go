@@ -11,15 +11,14 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"cognos/internal/agent"
-	"cognos/internal/api"
 	"cognos/internal/config"
+	"cognos/internal/daemon"
 	"cognos/internal/device"
 	"cognos/internal/download"
 	"cognos/internal/mcp"
@@ -79,47 +78,6 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
-	st, err := store.Open(cfg.DBPath)
-	if err != nil {
-		log.Fatalf("store: %v", err)
-	}
-	defer st.SQL().Close()
-
-	bridge := device.New()
-	srv, err := api.NewServer(cfg, st, bridge)
-	if err != nil {
-		log.Fatalf("server: %v", err)
-	}
-	// Token: explicit flag/env wins; otherwise a persistent 0600 file token is
-	// generated so the API is never silently unauthenticated on a shared phone.
-	token := srv.EnsureTokenFile()
-	log.Printf("cognos token: %s (keep private; header Authorization: Bearer <token>)", token)
-
-	// v2: respawn the previously loaded local model, if any (one download,
-	// reboot → it just works). Best-effort; never blocks the daemon.
-	go srv.EnsureLocalAutostart()
-
-	// v3: automation tick loop + startup rules + notification-on-run setting.
-	srv.StartAutomationLoops()
-
-	// Periodic router thermal/battery refresh (30 s tick, cheap sysfs reads).
-	go func() {
-		t := time.NewTicker(30 * time.Second)
-		defer t.Stop()
-		for range t.C {
-			snap := bridge.Snapshot(context.Background(), cfg.DataDir)
-			srv.Router.HasThermal = snap.HasThermal
-			srv.Router.ThermalMaxC = snap.ThermalMaxC
-			srv.Router.HasBattery = snap.BatteryKnown
-			srv.Router.BatteryPct = snap.BatteryPct
-		}
-	}()
-
-	// Scheduler + default jobs.
-	srv.Scheduler.Start()
-	defer srv.Scheduler.Stop()
-	seedJobs(st)
-
 	// Embedded PWA with SPA fallback. Served via http.ServeContent directly
 	// (http.FileServer canonical-redirects /index.html → ./, which breaks
 	// deep links and iframe previews).
@@ -162,37 +120,28 @@ func main() {
 		http.ServeContent(w, r, name, st.ModTime(), f.(io.ReadSeeker))
 	})
 
-	ln, err := net.Listen("tcp", cfg.Addr)
+	// One boot path, shared with the Android embedded daemon (internal/daemon):
+	// store → server → token file → autostart → automation loops → scheduler
+	// → seeded jobs → listen. Errors return here instead of fatal-exiting
+	// mid-construction so both hosts report them honestly.
+	h, err := daemon.Start(daemon.Options{
+		Addr: cfg.Addr, DataDir: cfg.DataDir, Token: cfg.Token, UI: ui,
+	})
 	if err != nil {
-		log.Fatalf("listen %s: %v", cfg.Addr, err)
+		log.Fatalf("daemon: %v", err)
 	}
-	log.Printf("cognos listening on http://%s (data=%s)", cfg.Addr, cfg.DataDir)
-	s := &http.Server{
-		Handler:           srv.Handler(ui),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	if err := s.Serve(ln); err != nil && err != http.ErrServerClosed {
+	// CLI parity with the old boot: the token is printed once at startup.
+	// (Embedders must NOT log it — the Android shell reads the token file.)
+	log.Printf("cognos token: %s (keep private; header Authorization: Bearer <token>)", h.Token())
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer func() { _ = h.Stop(ctx); cancel() }()
+
+	if err := h.Wait(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("serve: %v", err)
 	}
 }
 
-func seedJobs(st *store.DB) {
-	jobs, err := st.ListJobs()
-	if err != nil || len(jobs) > 0 {
-		return
-	}
-	now := time.Now()
-	defaults := []store.Job{
-		{Name: "consolidate", ScheduleKind: "interval", ScheduleExpr: "1m", Action: "consolidate", Enabled: true, NextRunAt: now.Add(time.Minute)},
-		{Name: "decay", ScheduleKind: "interval", ScheduleExpr: "1h", Action: "decay_pass", Enabled: true, NextRunAt: now.Add(time.Hour)},
-		{Name: "health", ScheduleKind: "interval", ScheduleExpr: "6h", Action: "health_digest", Enabled: true, NextRunAt: now.Add(6 * time.Hour)},
-	}
-	for _, j := range defaults {
-		if _, err := st.CreateJob(j); err != nil {
-			log.Printf("seed job %s: %v", j.Name, err)
-		}
-	}
-}
+// seedJobs moved to internal/daemon (shared CLI/Android bootstrap).
 
 // ---------- doctor / setup (zero-config CLI) ----------
 

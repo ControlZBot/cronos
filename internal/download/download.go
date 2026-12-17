@@ -93,13 +93,25 @@ func Catalog() []Item {
 			License:     "Qualcomm AI Engine Direct SDK terms apply (obtained directly from Qualcomm)",
 			Filename:    "qnn.download.tar.gz"},
 		{ID: "linux-alpine-arm64", Kind: "rootfs", Name: "Local Linux — Alpine (arm64)", Tier: TierPhone,
-			Description: "Alpine minirootfs for your phone: a real, mutable Linux you own. Extracted to <data>/linux/alpine; agent runs commands inside it via linux_exec. SHA-256 not published upstream for this asset — installed labelled unverified-size-only.",
+			Description: "Alpine minirootfs for your phone: a real, mutable Linux you own. Extracted to <data>/linux/alpine; agent runs commands inside it via linux_exec. SHA-256 pinned to Alpine's published .sha256; extraction is health-gated before the install is reported ready.",
 			SourceURL:   "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/alpine-minirootfs-3.20.3-aarch64.tar.gz",
-			Filename:    "alpine-minirootfs-arm64.tar.gz", SizeBytes: 3_400_000, License: "MIT (Alpine)"},
+			Filename:    "alpine-minirootfs-arm64.tar.gz", SizeBytes: 3_947_906,
+			SHA256: "041fa34a81788242df9e78fa69b97ab45b8ec47ddbf88864755610414a7bf3de", License: "MIT (Alpine)"},
 		{ID: "linux-alpine-x86_64", Kind: "rootfs", Name: "Local Linux — Alpine (x86_64)", Tier: TierPhone,
-			Description: "Alpine minirootfs for x86_64 hosts. Extracted to <data>/linux/alpine; agent runs commands inside via linux_exec. Labelled unverified-size-only (no upstream hash).",
+			Description: "Alpine minirootfs for x86_64 hosts. Extracted to <data>/linux/alpine; agent runs commands inside via linux_exec. SHA-256 pinned to Alpine's published .sha256; extraction is health-gated before the install is reported ready.",
 			SourceURL:   "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-minirootfs-3.20.3-x86_64.tar.gz",
-			Filename:    "alpine-minirootfs-x86_64.tar.gz", SizeBytes: 3_600_000, License: "MIT (Alpine)"},
+			Filename:    "alpine-minirootfs-x86_64.tar.gz", SizeBytes: 3_490_290,
+			SHA256: "d4e6fd67dcf75e40c451560ac7265166c2b72a0f38ddc9aae756a7de3d1efa0c", License: "MIT (Alpine)"},
+		{ID: "linux-proot-next-arm64", Kind: "prootbin", Name: "Local Linux runner — proot-next (arm64)", Tier: TierPhone,
+			Description: "Static proot-next 0.3.11 binary for Android phones without a system proot. SHA-256 pinned; installed to <data>/linux/proot and exec-probed. proot-next is opt-in (COGNOS_PROOT_NEXT=1) and only used after a live probe passes — Linux degrades honestly to chroot/jail instead of hanging if it doesn't work on your device.",
+			SourceURL:   "https://github.com/selkies-project/proot-next/releases/download/0.3.11/proot-aarch64",
+			Filename:    "proot-aarch64", SizeBytes: 7_551_168,
+			SHA256: "dc87e02bbd233bb1739b5698bda0afe02f5f467df368486ae2af2c72a8d8823f", License: "MPL-2.0 (proot-next)"},
+		{ID: "linux-proot-next-x86_64", Kind: "prootbin", Name: "Local Linux runner — proot-next (x86_64)", Tier: TierPhone,
+			Description: "Static proot-next 0.3.11 binary for x86_64 hosts/emulators without a system proot. SHA-256 pinned; installed to <data>/linux/proot and exec-probed. Opt-in (COGNOS_PROOT_NEXT=1) and probe-gated like the arm64 build.",
+			SourceURL:   "https://github.com/selkies-project/proot-next/releases/download/0.3.11/proot-x86_64",
+			Filename:    "proot-x86_64", SizeBytes: 7_387_560,
+			SHA256: "e3885742b77e3ebe6cf7fa8919d925fc3d33433b3b7d495a4ba4f0ec7ab6e93f", License: "MPL-2.0 (proot-next)"},
 		{ID: "pack-dev", Kind: "pack", Name: "Linux pack: dev tools (apk)", Tier: TierBalanced,
 			Description: "Inside your local Linux: python3, git, curl, build-base, ca-certificates via apk. Requires Local Linux installed first.",
 			Filename:    "dev", License: "various (apk)"},
@@ -238,7 +250,13 @@ type Manager struct {
 	OnProgress func(Progress)
 	// OnComplete fires after a job reaches done (path + item). Used by the
 	// API to ingest downloaded corpora. Must not block long.
+	// Deprecated: prefer OnCompleteErr (error-returning); when both are
+	// set, OnCompleteErr wins.
 	OnComplete func(jobID, itemID, kind, path string)
+	// OnCompleteErr is like OnComplete but may veto completion: returning
+	// a non-nil error marks the job failed with that error (used for
+	// rootfs/proot installs, where "downloaded" != "installed").
+	OnCompleteErr func(jobID, itemID, kind, path string) error
 
 	mu   sync.Mutex
 	jobs map[string]*Job
@@ -489,6 +507,22 @@ func (j *Job) fail(err error) {
 	}
 }
 
+// complete fires the completion hooks for a finished download. The
+// error-returning hook (OnCompleteErr) takes precedence and may veto
+// completion; the legacy hook cannot fail the job.
+func (m *Manager) complete(j *Job, item Item, path string) error {
+	if m.OnCompleteErr != nil {
+		if err := m.OnCompleteErr(j.ID, item.ID, item.Kind, path); err != nil {
+			return fmt.Errorf("install step failed: %w", err)
+		}
+		return nil
+	}
+	if m.OnComplete != nil {
+		m.OnComplete(j.ID, item.ID, item.Kind, path)
+	}
+	return nil
+}
+
 func (j *Job) finishOK(path, checksum string) {
 	j.lk.Lock()
 	j.Status = StatusDone
@@ -527,6 +561,8 @@ func (m *Manager) targetPath(item Item) string {
 		return filepath.Join(m.DataDir, "runtime", "llama-server.download.tar.gz")
 	case "rootfs":
 		return filepath.Join(m.DataDir, "linux", item.Filename)
+	case "prootbin":
+		return filepath.Join(m.DataDir, "linux", item.Filename+".download")
 	case "pack":
 		return filepath.Join(m.DataDir, "linux", "packs", item.Filename+".done")
 	case "whisper_model":
@@ -614,10 +650,25 @@ func (m *Manager) run(ctx context.Context, j *Job, item Item) {
 			j.fail(err)
 			return
 		}
-		j.finishOK(final, sum)
-		if m.OnComplete != nil {
-			m.OnComplete(j.ID, item.ID, item.Kind, final)
+		// Extraction happens in the completion hook; a failed extract
+		// must fail the job, not report "done" over a broken rootfs.
+		if err := m.complete(j, item, final); err != nil {
+			j.fail(err)
+			return
 		}
+		j.finishOK(final, sum)
+	case "prootbin":
+		j.set(StatusDownloading, "")
+		final, sum, err := m.fetch(ctx, j, item.SourceURL, m.targetPath(item), item.SHA256, item.SizeBytes)
+		if err != nil {
+			j.fail(err)
+			return
+		}
+		if err := m.complete(j, item, final); err != nil {
+			j.fail(err)
+			return
+		}
+		j.finishOK(final, sum)
 	case "pack":
 		// Packs are applied by the API layer (they need the linuxenv runner);
 		// the manager just marks intent via OnComplete.

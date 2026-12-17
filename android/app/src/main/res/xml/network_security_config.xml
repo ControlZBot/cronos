@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- cognos talks only to its loopback daemon (127.0.0.1:8080 / 18081 / 18082).
+     Permit cleartext ONLY there; everything else stays HTTPS-only. Without
+     this, Android blocks the WebView with ERR_CLEARTEXT_NOT_PERMITTED. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

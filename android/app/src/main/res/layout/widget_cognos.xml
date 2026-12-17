@@ -2,6 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="8dp">
 
@@ -9,20 +11,28 @@
         android:id="@+id/widget_ask"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1.4"
+        android:background="@drawable/widget_ask_bg"
+        android:contentDescription="@string/widget_ask_cd"
         android:gravity="center"
-        android:text="Ask cognos"
-        android:textSize="14sp" />
+        android:minHeight="48dp"
+        android:text="@string/widget_ask"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_today"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:background="@drawable/widget_today_bg"
+        android:contentDescription="@string/widget_today_cd"
         android:gravity="center"
-        android:text="Today"
+        android:minHeight="48dp"
+        android:text="@string/widget_today"
+        android:textColor="@color/cronos_text_primary"
         android:textSize="14sp" />
 
 </LinearLayout>

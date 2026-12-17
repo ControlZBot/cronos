@@ -1,5 +1,5 @@
 // v3.1 interop: OpenAI-compatible surface (/v1/*) + A2A-lite, so external
-// agents (Cursor, Continue, other cognos instances, scripts) can use cognos
+// agents (Cursor, Continue, other Cronos instances, scripts) can use Cronos
 // as a memory-aware provider. Auth reuses withAuth (bearer / device token).
 package api
 
@@ -13,6 +13,7 @@ import (
 
 	"cognos/internal/agent"
 	"cognos/internal/infer"
+	"cognos/internal/instruction"
 	"cognos/internal/memory"
 	"cognos/internal/store"
 )
@@ -108,6 +109,7 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request) {
 	sysText, userText, _, _ := memory.Pack(s.DB, memory.PackInput{
 		BudgetTokens: 4096, System: system, Query: lastUser, Now: time.Now(),
 		Embedder: s.embedder(), ActiveTag: s.activeEmbeddingTag(),
+		Surface: string(instruction.SurfaceInterop), Mode: s.Router.Mode(),
 	})
 	msgs := []infer.Message{{Role: "system", Content: sysText}}
 	// Include earlier messages verbatim (external agent owns its history).

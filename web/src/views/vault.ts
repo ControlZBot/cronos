@@ -3,6 +3,7 @@
 import { del, get, getToken, patch, post } from '../api';
 import { el, fmtBytes } from '../util';
 import { mountVaultV4 } from './v4sections';
+import { mountCronosPanel } from './cronos';
 
 export class VaultView {
   root: HTMLElement;
@@ -292,6 +293,13 @@ export class VaultView {
       wrap.setAttribute('data-v4-hardware', '1');
       this.root.append(wrap);
       mountVaultV4(wrap);
+    }
+    // Cronos Stage 11 panel (mount-once).
+    if (!this.root.querySelector('[data-cronos-panel]')) {
+      const wrap = el('div', '');
+      wrap.setAttribute('data-cronos-panel', '1');
+      this.root.append(wrap);
+      mountCronosPanel(wrap);
     }
   }
 

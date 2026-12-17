@@ -220,6 +220,13 @@ func (d *DB) ListEpisodes(sessionID int64, n int) ([]Episode, error) {
 	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
 		rev[i], rev[j] = rev[j], rev[i]
 	}
+	if reacts, err := d.ListReactions(sessionID); err == nil {
+		for i := range rev {
+			if r, ok := reacts[rev[i].ID]; ok {
+				rev[i].Reaction = r
+			}
+		}
+	}
 	return rev, rows.Err()
 }
 

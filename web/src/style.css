@@ -201,6 +201,15 @@ label.lab { display: block; font: 600 12px var(--mono); color: var(--ink-dim); m
 .ecochip { cursor: pointer; }
 .btn.small { padding: 7px 12px; font-size: 13px; }
 
+/* ---------- Cronos Stage 11: questionnaire blocks + trust panel ---------- */
+.qcard { min-width: min(92vw, 480px); }
+.qtitle { font-weight: 600; margin-bottom: 6px; }
+.qprompt { margin: 8px 0 4px; color: var(--ink); }
+.qcustom { margin-top: 6px; width: 100%; }
+.chip.sel { border-color: var(--amber); color: var(--amber); background: #1a1402; }
+.cronos-panel .card { margin-bottom: 10px; }
+.cronos-panel h3 { margin: 0 0 8px; }
+
 /* ---------- graph ---------- */
 .graphwrap { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .graphwrap canvas { display: block; width: 100%; touch-action: none; }

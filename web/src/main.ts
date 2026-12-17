@@ -49,6 +49,9 @@ class App {
   private agentView: AgentView;
   private palette?: { open(): void; close(): void; isOpen(): boolean };
   private bellBadge: HTMLElement;
+  private moreBtn!: HTMLButtonElement;
+  private overflowBack: HTMLElement | null = null;
+  private overflowCleanup: (() => void) | null = null;
   private pillThermal: HTMLElement;
   private pillMode: HTMLElement;
   private pillDb: HTMLElement;
@@ -113,7 +116,12 @@ class App {
       nav.append(b);
     }
     const moreBtn = el('button', 'navbtn') as HTMLButtonElement;
+    this.moreBtn = moreBtn;
     moreBtn.dataset.deck = 'more';
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.setAttribute('aria-controls', 'overflow-sheet');
+    moreBtn.setAttribute('aria-label', 'More sections');
     moreBtn.append(el('span', 'ico', '•••'), el('span', '', 'More'));
     moreBtn.addEventListener('click', () => this.openOverflow(root));
     nav.append(moreBtn);
@@ -209,27 +217,67 @@ class App {
   }
 
   // v4 overflow bottom-sheet: Vault + overflow decks (Console/Auto/Store).
+  private closeOverflow(focusMore = false): void {
+    const back = this.overflowBack;
+    if (!back) return;
+    this.overflowBack = null;
+    this.moreBtn?.setAttribute('aria-expanded', 'false');
+    back.remove();
+    this.overflowCleanup?.();
+    this.overflowCleanup = null;
+    if (focusMore) this.moreBtn?.focus();
+  }
+
   private openOverflow(root: HTMLElement): void {
+    // Idempotent: a second More tap (or keyboard activation) closes the
+    // sheet instead of stacking another identical backdrop.
+    if (this.overflowBack) {
+      this.closeOverflow(true);
+      return;
+    }
     const back = el('div', 'sheet-back');
+    this.overflowBack = back;
     const sheet = el('div', 'sheet');
+    sheet.id = 'overflow-sheet';
+    sheet.setAttribute('role', 'menu');
+    sheet.setAttribute('aria-label', 'More sections');
     sheet.append(el('div', 'sheet-handle'));
+    this.moreBtn?.setAttribute('aria-expanded', 'true');
     const vaultRow = el('button', 'sheet-row') as HTMLButtonElement;
+    vaultRow.setAttribute('role', 'menuitem');
     vaultRow.innerHTML = `<span>⚿ Vault</span><span class="faint">providers · hardware · backup</span>`;
-    vaultRow.addEventListener('click', () => { back.remove(); this.show('vault'); });
+    vaultRow.addEventListener('click', () => { this.closeOverflow(); this.show('vault'); });
     sheet.append(vaultRow);
     for (const d of OVERFLOW_DECKS) {
       const row = el('button', 'sheet-row') as HTMLButtonElement;
+      row.setAttribute('role', 'menuitem');
       row.innerHTML = `<span>${d.icon} ${d.label}</span><span class="faint">${d.hint}</span>`;
-      row.addEventListener('click', () => { back.remove(); this.show(d.id); });
+      row.addEventListener('click', () => { this.closeOverflow(); this.show(d.id); });
       sheet.append(row);
     }
     back.append(sheet);
-    back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+    const onBackdropClick = (e: Event) => { if (e.target === back) this.closeOverflow(true); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeOverflow(true);
+      }
+    };
+    back.addEventListener('click', onBackdropClick);
+    document.addEventListener('keydown', onKeyDown, true);
+    this.overflowCleanup = () => {
+      back.removeEventListener('click', onBackdropClick);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
     root.append(back);
     requestAnimationFrame(() => back.classList.add('open'));
+    vaultRow.focus();
   }
 
   show(id: DeckId, opts?: { pushHash?: boolean }): void {
+    // Navigation from the palette, bell, keyboard shortcuts, or a deep link
+    // should never leave the More sheet floating over the new deck.
+    if (this.overflowBack) this.closeOverflow();
     this.current = id;
     if (opts?.pushHash !== false) {
       const want = '#/' + id;
@@ -241,6 +289,12 @@ class App {
     }
     for (const [k, v] of this.views) v.classList.toggle('active', k === id);
     for (const [k, b] of this.navBtns) b.classList.toggle('on', k === id);
+    // Vault lives only in the More sheet (it is not a visible primary tab),
+    // so light the More button while any overflow-owned deck is active.
+    this.moreBtn?.classList.toggle(
+      'on',
+      id === 'vault' || OVERFLOW_DECKS.some((d) => d.id === id),
+    );
     if (!this.mounted.has(id)) {
       this.mounted.add(id);
       if (id === 'chat') this.chatView.mount();

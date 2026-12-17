@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"cognos/internal/instruction"
 	"cognos/internal/store"
 )
 
@@ -604,6 +605,27 @@ type PackInput struct {
 	Embedder func(string) (store.Embedding, error)
 	// ActiveTag restricts dense candidates to one embedding tag (v3.9).
 	ActiveTag string
+	// Instruction OS (Cronos): surface/mode/tier select the constitution
+	// form and domain packs; Device remains the legacy raw device section
+	// and is kept verbatim for compatibility when provided.
+	Surface      string
+	Mode         string
+	ModelTier    string
+	ToolCount    int
+	HighAccess   bool
+	TaskActive   bool
+	TaskSummary  string
+	BatteryPct   int
+	BatteryKnown bool
+	Charging     bool
+	ThermalC     float64
+	ThermalKnown bool
+	Network      string
+	StepBudget   int
+	// SystemOverride, when set, replaces the whole L0 constitution. It is
+	// reserved for tests and explicit interop callers that already supply a
+	// complete system contract; normal chat never sets it.
+	SystemOverride bool
 }
 
 // TraceSection describes one packed section.
@@ -641,6 +663,14 @@ type Trace struct {
 	EmbedderMode string `json:"embedder_mode,omitempty"`
 	// Clock (v3.2): the exact [Clock] line injected into the payload.
 	Clock string `json:"clock,omitempty"`
+	// ProfileApplied (final UI pass): user profile text was packed into
+	// the system section. Boolean only — instructions never enter traces.
+	ProfileApplied bool `json:"profile_applied,omitempty"`
+	// Instruction OS (Cronos): which layers were compiled this turn.
+	InstructionMode  string   `json:"instruction_mode,omitempty"`
+	InstructionPacks []string `json:"instruction_packs,omitempty"`
+	Surface          string   `json:"surface,omitempty"`
+	RoutingMode      string   `json:"routing_mode,omitempty"`
 }
 
 // RAGHitTrace is one retrieved chunk in the trace.
@@ -652,7 +682,10 @@ type RAGHitTrace struct {
 	Preview   string  `json:"preview"`
 }
 
-const personaDefault = `You are the cognos agent: an autonomous cognitive OS running on the user's Android phone (Alpine PRoot). Be precise, act with tools when useful, cite memory when you use it, and say plainly when something is unavailable. Never invent telemetry, files, or results.`
+// personaDefault is retained as the historical fallback name. The live L0
+// constitution now comes from internal/instruction so chat, agent, and
+// interop turns share one identity and one set of hard rules.
+const personaDefault = `You are Cronos, the assistant inside the Cronos autonomous OS on this phone. Be precise, act with tools when useful, cite memory when you use it, and say plainly when something is unavailable. Never invent telemetry, files, or results.`
 
 // EstTokens is the documented char/4 heuristic (provider usage wins when known).
 func EstTokens(s string) int {
@@ -681,9 +714,47 @@ func Pack(db *store.DB, in PackInput) (system string, user string, trace Trace, 
 		now = time.Now()
 	}
 
-	sysText := in.System
-	if sysText == "" {
-		sysText = personaDefault
+	// Instruction OS: compile L0 constitution + caller system (below L0)
+	// + profile (style only) + L1 runtime envelope. Caller-supplied system
+	// text (interop/agent goals) is preserved in its historical position
+	// unless SystemOverride asks for a verbatim replacement.
+	packs := instruction.SelectPacks(in.Query, in.Surface)
+	trace.InstructionPacks = packs
+	trace.Surface = in.Surface
+	trace.RoutingMode = in.Mode
+	var sysText string
+	if in.SystemOverride && in.System != "" {
+		sysText = in.System
+		trace.InstructionMode = "override"
+	} else {
+		constText, form := instruction.ConstitutionForBudget(in.ModelTier, budget)
+		sysText = constText
+		trace.InstructionMode = "layered:" + form
+		if strings.TrimSpace(in.System) != "" {
+			sysText = sysText + "\n\n[Caller system contract — below constitution]\n" + in.System
+		}
+	}
+	// User profile (final UI pass): nickname/tone/custom instructions sit
+	// BELOW the constitution — user text shapes style, never replaces the
+	// honesty/trust contract.
+	profileText := ""
+	if db != nil {
+		profileText = db.ProfileText()
+	}
+	if profileText != "" {
+		sysText = sysText + "\n\n" + profileText
+		trace.ProfileApplied = true
+	}
+	{
+		envText := instruction.RenderEnvelope(instruction.Envelope{
+			Surface: instruction.Surface(in.Surface), Mode: instruction.Mode(in.Mode),
+			ModelTier: in.ModelTier, ToolCount: in.ToolCount,
+			BatteryPct: in.BatteryPct, BatteryKnown: in.BatteryKnown, Charging: in.Charging,
+			ThermalC: in.ThermalC, ThermalKnown: in.ThermalKnown, Network: in.Network,
+			TaskActive: in.TaskActive, TaskSummary: in.TaskSummary,
+			BudgetTokens: budget, StepBudget: in.StepBudget, HighAccess: in.HighAccess,
+		})
+		sysText = sysText + "\n\n" + envText
 	}
 	sysTok := EstTokens(sysText)
 	// Allocation percentages (EXPANDED_SPEC §5.3).
@@ -790,7 +861,11 @@ func Pack(db *store.DB, in PackInput) (system string, user string, trace Trace, 
 	// provenance; same-session episode chunks are already in RecentTurns.
 	var hits []store.Hit
 	if db != nil && in.Query != "" {
-		hits, _, _ = db.SearchHybridWithEmbedder(in.Query, 8, 60, in.Embedder, in.ActiveTag)
+		// Cronos Stage 4: intent-routed retrieval (Memory vs Knowledge),
+		// source-labelled via Hit.StoreKind/Title from decorateHits.
+		routed, route, _ := db.SearchRouted(in.Query, 8, in.Embedder, in.ActiveTag, "")
+		hits = routed
+		trace.RoutingNotes = append(trace.RoutingNotes, "rag_route="+string(route))
 	}
 	var ragLines []string
 	var crossLines []string
@@ -963,6 +1038,12 @@ func Pack(db *store.DB, in PackInput) (system string, user string, trace Trace, 
 	}
 	if len(turnLines) > 0 {
 		ub.WriteString("[Conversation]\n" + strings.Join(turnLines, "\n"))
+	}
+	// Domain packs ride after retrieved data (instructions last). They are
+	// part of the user payload, so the trace's section accounting remains
+	// the honest record of what the turn budget carried.
+	if packText := instruction.RenderPacks(packs); packText != "" {
+		ub.WriteString("\n\n[Working knowledge for this turn]\n" + packText)
 	}
 	user = strings.TrimSpace(ub.String())
 	_ = hits

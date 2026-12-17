@@ -29,6 +29,12 @@ type Engine struct {
 	// delegate_task honours role/model selection without engine coupling.
 	DelegateFn func(ctx context.Context, role, model, prompt string) (string, error)
 
+	// SnapshotFn (Cronos Stage 3/8): invoked before destructive tool
+	// execution to create/verify a restorable snapshot. Nil ⇒ destructive
+	// calls proceed without a snapshot label (tests/desktop); the API
+	// layer wires the real snapshot manager in Stage 8.
+	SnapshotFn func(ctx context.Context, tool string, args map[string]any) (string, error)
+
 	mu          sync.Mutex
 	runs        map[string]*Run
 	childSem    chan struct{}
@@ -296,6 +302,23 @@ func (e *Engine) Approve(id string, ok bool) bool {
 	return true
 }
 
+// ActiveRunCount counts runs not yet in a terminal state (Stage 7
+// deep-sleep gate: sleep never engages while AI work is active).
+func (e *Engine) ActiveRunCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := 0
+	for _, r := range e.runs {
+		r.mu.Lock()
+		st := r.Status
+		r.mu.Unlock()
+		if st != "done" && st != "failed" && st != "cancelled" {
+			n++
+		}
+	}
+	return n
+}
+
 // ListRuns returns in-memory run snapshots plus persisted history via the DB
 // (callers merge; persisted-only runs appear after a restart).
 func (e *Engine) ListRuns(limit int) []map[string]any {
@@ -414,7 +437,7 @@ func skillNameFromGoal(goal, id string) string {
 	return name + "-" + id[len(id)-6:]
 }
 
-const agentSystem = `You are cognos, an autonomous agent on the user's phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:
+const agentSystem = `You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:
 {"name":"tool_name","args":{...}}
 Available tools:
 - shell_exec {"cmd":"...","cwd":"...","timeout_s":30}
@@ -435,17 +458,31 @@ const planProtocol = `
 PLAN FIRST when the run asks for approval: reply {"name":"__plan__","args":{"steps":["step 1","step 2",...]}} describing your approach, then wait for approval (the system will tell you to proceed). When proceeding without a gate, skip the plan and act.
 PARALLEL BATCHES: independent tool calls may run together: {"name":"__batch__","args":{"calls":[{"name":"tool","args":{...}},{"name":"tool","args":{...}}]}}. Batch calls must not depend on each other's output.`
 
+// trustContextFor derives the policy context for a run from persisted
+// grants/high-access. ExactInstruction is deliberately false here: a goal
+// string alone never authorizes an irreversible external action — only a
+// live user instruction or a remembered grant does.
+func (e *Engine) trustContextFor() TrustContext {
+	tc := TrustContext{Surface: "agent", SnapshotFn: e.SnapshotFn, RequireSnapshot: e.SnapshotFn != nil}
+	if e.DB != nil {
+		tc.HighAccess = e.DB.GetSettingBool("cronos_high_access", false)
+		tc.GrantedScopes = e.DB.TrustGrants()
+	}
+	return tc
+}
+
 func (e *Engine) loop(ctx context.Context, r *Run) {
 	// v4: children run scoped — ctx carries the allowed-tool set + depth so
 	// Tools.Run/Kernel enforce it even for nested/batch calls.
 	ctx = withRunScope(ctx, r)
+	ctx = withTrust(ctx, e.trustContextFor())
 	sys := agentSystem
 	if e.Tools != nil {
 		catalog := e.Tools.promptCatalog()
 		if r.AllowedTools != nil {
 			catalog = e.Tools.promptCatalogScoped(r.AllowedTools)
 		}
-		intro := "You are cognos, an autonomous agent on the user's phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools:\n" +
+		intro := "You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools:\n" +
 			catalog +
 			"When the goal is fully verified, respond with exactly: {\"name\":\"__done__\",\"args\":{}}\nIf a tool failed, adapt: read the error, fix your approach, retry once with a correction. Never invent tool output. You may use forge_tool to create a new permanent tool when repeated shell/python hacks would be cleaner as a reusable tool."
 		if r.Role != "" {

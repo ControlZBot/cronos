@@ -23,6 +23,8 @@ web/dist/
 node_modules/
 android/app/build/
 android/build/
+# Embedded daemon is built by CI into jniLibs; never commit the binary.
+android/app/src/main/jniLibs/**/*.so
 android/.gradle/
 android/local.properties
 *.apk

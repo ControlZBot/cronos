@@ -8,8 +8,8 @@ import android.service.quicksettings.TileService
 /**
  * Quick Settings tile (v3.7): "Ask cognos" fallback for OEMs that
  * ignore the default-assistant role (e.g. Samsung side-key → Bixby).
- * Tapping the tile starts AssistActivity, which forwards to the
- * existing WebView assist route. No microphone here either.
+ * Tapping the tile starts AssistActivity, which forwards to the native
+ * Chat assist presentation. No microphone here either.
  *
  * v4: long-press routes to the assist session (startVoiceActivity via
  * an explicit intent to our AssistActivity label — the tile can only
@@ -21,7 +21,7 @@ class CognosTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
-        tile.label = "Ask cognos"
+        tile.label = "Ask Cronos"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = "assistant"
             tile.state = Tile.STATE_INACTIVE

@@ -1,7 +1,7 @@
 // Chat deck (v3.2): normal-messenger view. Bubbles, small timestamps,
 // typing indicator while streaming, auto-growing composer, eco chip,
 // one-sentence tasks. Console remains the pro deck (X-Ray, pickers).
-import { get, getToken, post, streamChat } from '../api';
+import { cronosAnswerDecision, get, getToken, post, streamChat } from '../api';
 import { el, fmtDate } from '../util';
 
 interface ChatMsg { role: string; content: string; created_at?: string }
@@ -330,6 +330,137 @@ export class ChatView {
     this.emptyState.style.display = vis ? '' : 'none';
   }
 
+  // --- Cronos Stage 11: structured blocks (questionnaire/files/choices) ---
+
+  private renderBlocks(blocks: any[]): void {
+    for (const b of blocks || []) {
+      if (!b || typeof b !== 'object') continue;
+      if (b.type === 'questionnaire') this.renderQuestionnaire(b);
+      else if (b.type === 'choices') this.renderChoices(b);
+      else if (b.type === 'files') this.renderFiles(b);
+    }
+    this.scroll();
+  }
+
+  private renderQuestionnaire(b: any): void {
+    const wrap = el('div', 'brow them');
+    const card = el('div', 'bubble bthem qcard');
+    if (b.title) card.append(el('div', 'qtitle', String(b.title)));
+    const answers: Record<string, string> = {};
+    const questions: any[] = Array.isArray(b.questions) ? b.questions : [];
+    for (const q of questions) {
+      card.append(el('div', 'qprompt', String(q.prompt || '')));
+      const opts = el('div', 'chipsrow');
+      for (const o of q.options || []) {
+        const chip = el('button', 'chip', String(o.label || o.id)) as HTMLButtonElement;
+        if (o.description) chip.title = String(o.description);
+        chip.addEventListener('click', () => {
+          answers[q.id] = String(o.id);
+          opts.querySelectorAll('.chip').forEach((n) => n.classList.remove('sel'));
+          chip.classList.add('sel');
+        });
+        opts.append(chip);
+      }
+      card.append(opts);
+      const custom = document.createElement('input');
+      custom.className = 'field qcustom';
+      custom.placeholder = 'Or type your own answer…';
+      custom.addEventListener('input', () => { answers[q.id] = custom.value; });
+      card.append(custom);
+    }
+    const row = el('div', 'chipsrow');
+    const submit = el('button', 'btn primary small', 'Send answer') as HTMLButtonElement;
+    submit.addEventListener('click', () => void this.submitQuestionnaire(b, answers, card));
+    const skip = el('button', 'btn small', 'Skip (none)') as HTMLButtonElement;
+    skip.addEventListener('click', async () => {
+      await this.answerDecision(b.decision_id, 'skipped', { skipped: true });
+      card.append(el('div', 'dim', 'Skipped — Cronos will proceed without this step.'));
+      submit.disabled = true; skip.disabled = true;
+    });
+    row.append(submit, skip);
+    card.append(row);
+    wrap.append(card);
+    this.msgs.append(wrap);
+    this.setEmptyVisible(false);
+  }
+
+  private async submitQuestionnaire(b: any, answers: Record<string, string>, card: HTMLElement): Promise<void> {
+    const filled = Object.values(answers).some((v) => String(v).trim() !== '');
+    const decisionId = Number(b.decision_id) || 0;
+    if (decisionId > 0) {
+      try {
+        await cronosAnswerDecision(decisionId, 'answered', { answers });
+      } catch (e: any) {
+        card.append(el('div', 'dim', 'Could not save answer: ' + (e?.message || e)));
+        return;
+      }
+      card.append(el('div', 'dim', 'Answer saved ✓'));
+    }
+    // Continue the conversation with the answer (works with or without a
+    // persisted decision id — the model sees the user's choice verbatim).
+    const summary = Object.entries(answers)
+      .filter(([, v]) => String(v).trim() !== '')
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('; ');
+    if (summary) {
+      this.input.value = `Answer: ${summary}`;
+      this.autogrow();
+      this.send();
+    } else if (!filled) {
+      card.append(el('div', 'dim', 'Pick an option or type an answer first.'));
+    }
+  }
+
+  private async answerDecision(id: any, status: string, answer: any): Promise<void> {
+    const n = Number(id) || 0;
+    if (!n) return;
+    try { await cronosAnswerDecision(n, status, answer); } catch { /* best-effort */ }
+  }
+
+  private renderChoices(b: any): void {
+    const wrap = el('div', 'brow them');
+    const card = el('div', 'bubble bthem qcard');
+    card.append(el('div', 'qprompt', String(b.prompt || 'Which one did you mean?')));
+    const opts = el('div', 'chipsrow');
+    for (const o of b.options || []) {
+      const label = String(o.label || o.source || 'candidate');
+      const chip = el('button', 'chip', label) as HTMLButtonElement;
+      if (o.preview) chip.title = String(o.preview);
+      chip.addEventListener('click', () => {
+        this.input.value = `Use this one: ${label}${o.preview ? ' — ' + String(o.preview).slice(0, 120) : ''}`;
+        this.autogrow();
+        this.send();
+      });
+      opts.append(chip);
+    }
+    card.append(opts);
+    wrap.append(card);
+    this.msgs.append(wrap);
+    this.setEmptyVisible(false);
+  }
+
+  private renderFiles(b: any): void {
+    const wrap = el('div', 'brow them');
+    const card = el('div', 'bubble bthem qcard');
+    card.append(el('div', 'qprompt', 'Found file(s)'));
+    for (const it of b.items || []) {
+      const row = el('div', 'kv');
+      row.append(el('span', 'k', String(it.label || it.source || 'file')),
+        el('span', 'v', String(it.preview || '').slice(0, 140)));
+      const use = el('button', 'btn small', 'Use') as HTMLButtonElement;
+      use.addEventListener('click', () => {
+        this.input.value = `Use file: ${String(it.label || it.source || '')}`;
+        this.autogrow();
+        this.send();
+      });
+      row.append(use);
+      card.append(row);
+    }
+    wrap.append(card);
+    this.msgs.append(wrap);
+    this.setEmptyVisible(false);
+  }
+
   private bubble(role: string, text: string, when?: string): { wrap: HTMLElement; body: HTMLElement } {
     const wrap = el('div', 'brow ' + (role === 'user' ? 'me' : 'them'));
     const b = el('div', 'bubble ' + (role === 'user' ? 'bme' : 'bthem'));
@@ -357,6 +488,14 @@ export class ChatView {
       for (const e of eps.slice(-50)) {
         if (e.role === 'user' || e.role === 'assistant') {
           this.bubble(e.role, e.content, e.created_at);
+          // Persisted blocks (questionnaires survive reload).
+          const raw: any = (e as any).blocks_json ?? (e as any).blocks;
+          if (raw) {
+            try {
+              const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+              if (Array.isArray(parsed) && parsed.length) this.renderBlocks(parsed);
+            } catch { /* legacy/plain messages */ }
+          }
         }
       }
       this.scroll();
@@ -397,6 +536,7 @@ export class ChatView {
       },
       {
         onDelta: (t) => { acc += t; body.textContent = acc; this.scroll(); },
+        onBlocks: (blocks) => { if (blocks?.length) this.renderBlocks(blocks); },
         onTracePartial: (v) => { if (v.session_id) this.sessionId = v.session_id; },
         onDone: (v) => {
           this.busy = false;

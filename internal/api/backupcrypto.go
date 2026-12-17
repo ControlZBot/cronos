@@ -13,8 +13,11 @@ import (
 	"fmt"
 )
 
-// backupMagic identifies an encrypted cognos backup envelope.
-const backupMagic = "COGNOSBK1\n"
+// backupMagic identifies an encrypted Cronos backup envelope. Legacy
+// COGNOSBK1 envelopes remain readable during migration.
+const backupMagic = "CRONOSBK1\n"
+
+const legacyBackupMagic = "COGNOSBK1\n"
 
 const (
 	pbkdf2Iters = 210_000 // OWASP 2023 guidance for PBKDF2-HMAC-SHA256
@@ -81,14 +84,22 @@ func encryptBackupBytes(passphrase string, plaintext []byte) ([]byte, error) {
 
 // decryptBackupBytes reverses encryptBackupBytes. Wrong passphrase ⇒ error
 // (GCM tag mismatch) — never partial plaintext.
+func backupMagicLen(data []byte) int {
+	if len(data) >= len(backupMagic) && string(data[:len(backupMagic)]) == backupMagic {
+		return len(backupMagic)
+	}
+	if len(data) >= len(legacyBackupMagic) && string(data[:len(legacyBackupMagic)]) == legacyBackupMagic {
+		return len(legacyBackupMagic)
+	}
+	return 0
+}
+
 func decryptBackupBytes(passphrase string, data []byte) ([]byte, error) {
-	if len(data) < len(backupMagic)+saltLen+nonceLen {
-		return nil, fmt.Errorf("backup too short / not an encrypted cognos backup")
+	mlen := backupMagicLen(data)
+	if mlen == 0 || len(data) < mlen+saltLen+nonceLen {
+		return nil, fmt.Errorf("backup too short / not an encrypted Cronos backup")
 	}
-	if string(data[:len(backupMagic)]) != backupMagic {
-		return nil, fmt.Errorf("not an encrypted cognos backup (missing envelope)")
-	}
-	rest := data[len(backupMagic):]
+	rest := data[mlen:]
 	salt := rest[:saltLen]
 	nonce := rest[saltLen : saltLen+nonceLen]
 	ct := rest[saltLen+nonceLen:]
@@ -110,5 +121,5 @@ func decryptBackupBytes(passphrase string, data []byte) ([]byte, error) {
 
 // isEncryptedBackup reports whether data carries our envelope.
 func isEncryptedBackup(data []byte) bool {
-	return len(data) >= len(backupMagic) && string(data[:len(backupMagic)]) == backupMagic
+	return backupMagicLen(data) > 0
 }

@@ -1,7 +1,8 @@
-// Package config loads cognos runtime configuration from flags and env.
+// Package config loads Cronos runtime configuration from flags and env.
 // Bindings are loopback-only by default (see EXPANDED_SPEC §0/§8). LAN access
-// is opt-in via COGNOS_LAN=1 (with pairing codes + device tokens); the daemon
-// still refuses wildcard binds without that explicit switch.
+// is opt-in via CRONOS_LAN=1 (legacy COGNOS_LAN=1 is still honoured during
+// migration; see migration.go) with pairing codes + device tokens; the
+// daemon still refuses wildcard binds without that explicit switch.
 package config
 
 import (
@@ -19,24 +20,34 @@ type Config struct {
 	Addr     string // host:port, loopback only
 	DataDir  string
 	DBPath   string
-	Token    string // optional bearer for /api/* (COGNOS_TOKEN)
+	Token    string // optional bearer for /api/* (CRONOS_TOKEN, legacy COGNOS_TOKEN honoured)
 	LogLevel string
 	Vault    string // path of the primary DB (redundant convenience)
 }
 
 func defaultDataDir() string {
+	if v := os.Getenv("CRONOS_HOME"); v != "" {
+		return v
+	}
 	if v := os.Getenv("COGNOS_HOME"); v != "" {
 		return v
+	}
+	// Existing installs keep their legacy ~/.cognos home in place.
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		legacy := filepath.Join(home, ".cognos")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
 	}
 	return "./data"
 }
 
 // Resolve parses flags (registered on fs) + environment and validates the result.
 func Resolve(args []string) (*Config, error) {
-	fs := flag.NewFlagSet("cognos", flag.ContinueOnError)
-	addr := fs.String("addr", envOr("COGNOS_ADDR", "127.0.0.1:8080"), "listen address (loopback only)")
-	data := fs.String("data", defaultDataDir(), "data directory (cognos.db, logs/, cartridges/)")
-	token := fs.String("token", os.Getenv("COGNOS_TOKEN"), "API bearer token (env COGNOS_TOKEN)")
+	fs := flag.NewFlagSet("cronos", flag.ContinueOnError)
+	addr := fs.String("addr", EnvOrLegacy("CRONOS_ADDR", "COGNOS_ADDR", "127.0.0.1:8080"), "listen address (loopback only)")
+	data := fs.String("data", defaultDataDir(), "data directory (cronos.db, logs/, cartridges/)")
+	token := fs.String("token", EnvOrLegacy("CRONOS_TOKEN", "COGNOS_TOKEN", ""), "API bearer token (env CRONOS_TOKEN)")
 	help := fs.Bool("h", false, "show usage")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -56,20 +67,21 @@ func Resolve(args []string) (*Config, error) {
 			return nil, fmt.Errorf("create %s: %w", sub, err)
 		}
 	}
+	dbPath := DBPathFor(*data)
 	c := &Config{
 		Addr:     *addr,
 		DataDir:  *data,
-		DBPath:   filepath.Join(*data, "cognos.db"),
+		DBPath:   dbPath,
 		Token:    *token,
-		LogLevel: envOr("COGNOS_LOG", "info"),
-		Vault:    filepath.Join(*data, "cognos.db"),
+		LogLevel: EnvOrLegacy("CRONOS_LOG", "COGNOS_LOG", "info"),
+		Vault:    dbPath,
 	}
 	return c, nil
 }
 
-// LANEnabled reports whether COGNOS_LAN=1 was set (opt-in LAN serving).
+// LANEnabled reports whether CRONOS_LAN=1 (or legacy COGNOS_LAN=1) was set.
 func LANEnabled() bool {
-	v := os.Getenv("COGNOS_LAN")
+	v := EnvOrLegacy("CRONOS_LAN", "COGNOS_LAN", "")
 	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
 }
 
@@ -83,7 +95,7 @@ func validateBind(addr string) error {
 	}
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		if !LANEnabled() {
-			return fmt.Errorf("refusing non-loopback bind %q — set COGNOS_LAN=1 to serve on the LAN (pairing required)", addr)
+			return fmt.Errorf("refusing non-loopback bind %q — set CRONOS_LAN=1 to serve on the LAN (pairing required)", addr)
 		}
 		return nil // explicit opt-in: pairing codes gate access
 	}

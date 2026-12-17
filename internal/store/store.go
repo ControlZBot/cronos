@@ -223,6 +223,7 @@ func (d *DB) migrate() error {
 		`ALTER TABLE providers ADD COLUMN price_in REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE providers ADD COLUMN price_out REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE episodes ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE episodes ADD COLUMN blocks_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE entities ADD COLUMN embedding BLOB`,
 		`ALTER TABLE entities ADD COLUMN embedding_tag TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE relations ADD COLUMN embedding BLOB`,
@@ -232,6 +233,16 @@ func (d *DB) migrate() error {
 		`ALTER TABLE agent_runs ADD COLUMN depth INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE agent_runs ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE relations ADD COLUMN tx_valid_from TEXT NOT NULL DEFAULT ''`,
+		// Cronos Stage 4 RAG split: memory vs knowledge stores + rich tags.
+		// store_kind: memory (episodes/user material) | knowledge (reference).
+		`ALTER TABLE chunks ADD COLUMN store_kind TEXT NOT NULL DEFAULT 'memory'`,
+		`ALTER TABLE chunks ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE documents ADD COLUMN store_kind TEXT NOT NULL DEFAULT 'knowledge'`,
+		`ALTER TABLE documents ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'`,
+		// Cronos Stage 10 skill lifecycle: provenance + sandbox → permanent promotion.
+		`ALTER TABLE skills ADD COLUMN source_run_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE skills ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE skills ADD COLUMN state TEXT NOT NULL DEFAULT 'permanent'`,
 	} {
 		if _, err := d.sql.Exec(ddl); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("migrate column: %s: %w", ddl, err)
@@ -253,8 +264,24 @@ func (d *DB) migrate() error {
 		return fmt.Errorf("migrate nudges: %w", err)
 	}
 	_ = d.BackfillTxValidFrom()
+	_ = d.BackfillRAGStores()
+	if err := d.ensureDecisionsSchema(); err != nil {
+		return fmt.Errorf("migrate decisions: %w", err)
+	}
+	if err := d.ensureCredentialsSchema(); err != nil {
+		return fmt.Errorf("migrate credentials: %w", err)
+	}
 	_ = d.ensureProactiveSchema()
+	// Final UI pass: episode reactions (tapbacks) — device-local feedback
+	// signals. Additive IF NOT EXISTS; old DBs upgrade on boot.
+	if _, err := d.sql.Exec(`
+CREATE TABLE IF NOT EXISTS episode_reactions(
+ episode_id INTEGER PRIMARY KEY REFERENCES episodes(id) ON DELETE CASCADE,
+ reaction TEXT NOT NULL, created_at TEXT NOT NULL)`); err != nil {
+		return fmt.Errorf("migrate reactions: %w", err)
+	}
 	_, _ = d.sql.Exec(`INSERT OR IGNORE INTO schema_version(version, applied_at) VALUES (4, datetime('now'))`)
+	_, _ = d.sql.Exec(`INSERT OR IGNORE INTO schema_version(version, applied_at) VALUES (5, datetime('now'))`)
 	return nil
 }
 
@@ -283,6 +310,67 @@ func (d *DB) CreateSession(title, mode string) (*Session, error) {
 	}
 	id, _ := r.LastInsertId()
 	return &Session{ID: id, Title: title, ProviderMode: mode, CreatedAt: now, UpdatedAt: now}, nil
+}
+
+// DeleteSession removes a conversation and its episodes/chunks in one
+// transaction (Cronos facade tools). Returns an error when the session
+// does not exist so callers never report a silent success.
+func (d *DB) DeleteSession(id int64) error {
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM chunks WHERE episode_id IN (SELECT id FROM episodes WHERE session_id=?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM episodes WHERE session_id=?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM sessions WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("session #%d not found", id)
+	}
+	return tx.Commit()
+}
+
+// GetEpisode returns one episode by id.
+func (d *DB) GetEpisode(id int64) (Episode, bool, error) {
+	var e Episode
+	err := d.sql.QueryRow(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_id,attachments_json,blocks_json FROM episodes WHERE id=?`, id).Scan(
+		&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &e.ParentID, &e.AttachmentsJSON, &e.BlocksJSON)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return Episode{}, false, nil
+		}
+		return Episode{}, false, err
+	}
+	return e, true, nil
+}
+
+// DeleteEpisode removes one episode and its linked chunks.
+func (d *DB) DeleteEpisode(id int64) error {
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM chunks WHERE episode_id=?`, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM episodes WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("episode #%d not found", id)
+	}
+	return tx.Commit()
 }
 
 // ListSessions returns sessions newest first.
@@ -324,6 +412,11 @@ type Episode struct {
 	// Lineage + attachments (Tier 2).
 	ParentID        int64  `json:"parent_id,omitempty"`
 	AttachmentsJSON string `json:"attachments_json,omitempty"`
+	BlocksJSON      string `json:"blocks_json,omitempty"`
+	// Reaction (final UI pass): the user's tapback on this episode, if any.
+	// Filled by list readers (RecentEpisodes/ListEpisodes) via LEFT JOIN;
+	// empty string = no reaction. Stored in episode_reactions.
+	Reaction string `json:"reaction,omitempty"`
 }
 
 // AppendEpisode persists a turn and touches the session.
@@ -355,7 +448,7 @@ func (d *DB) RecentEpisodes(sessionID int64, n int) ([]Episode, error) {
 	if n <= 0 {
 		n = 20
 	}
-	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]')
+	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]'),COALESCE(blocks_json,'[]')
 	 FROM episodes WHERE session_id=? ORDER BY id DESC LIMIT ?`, sessionID, n)
 	if err != nil {
 		return nil, err
@@ -365,7 +458,7 @@ func (d *DB) RecentEpisodes(sessionID int64, n int) ([]Episode, error) {
 	for rows.Next() {
 		var e Episode
 		var parent *int64
-		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON); err != nil {
+		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON, &e.BlocksJSON); err != nil {
 			return nil, err
 		}
 		if parent != nil {
@@ -377,6 +470,13 @@ func (d *DB) RecentEpisodes(sessionID int64, n int) ([]Episode, error) {
 	for i := len(rev) - 1; i >= 0; i-- {
 		out = append(out, rev[i])
 	}
+	if reacts, err := d.ListReactions(sessionID); err == nil {
+		for i := range out {
+			if r, ok := reacts[out[i].ID]; ok {
+				out[i].Reaction = r
+			}
+		}
+	}
 	return out, rows.Err()
 }
 
@@ -385,7 +485,7 @@ func (d *DB) EpisodesAfter(sessionID, afterID int64, limit int) ([]Episode, erro
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]')
+	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]'),COALESCE(blocks_json,'[]')
 	 FROM episodes WHERE session_id=? AND id>? ORDER BY id ASC LIMIT ?`, sessionID, afterID, limit)
 	if err != nil {
 		return nil, err
@@ -395,7 +495,7 @@ func (d *DB) EpisodesAfter(sessionID, afterID int64, limit int) ([]Episode, erro
 	for rows.Next() {
 		var e Episode
 		var parent *int64
-		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON); err != nil {
+		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON, &e.BlocksJSON); err != nil {
 			return nil, err
 		}
 		if parent != nil {
@@ -515,17 +615,27 @@ func (d *DB) InsertChunkTagged(docID, episodeID int64, idx int, text string, emb
 
 // ---------- Hybrid search: FTS5 BM25 + cosine, RRF ----------
 
+// Store kinds for the Cronos RAG split (Stage 4).
+const (
+	StoreMemory    = "memory"
+	StoreKnowledge = "knowledge"
+)
+
 // Hit is one fused retrieval result.
 type Hit struct {
-	ChunkID      int64   `json:"chunk_id"`
-	Text         string  `json:"text"`
-	DocumentID   int64   `json:"document_id,omitempty"`
-	EpisodeID    int64   `json:"episode_id,omitempty"`
-	Source       string  `json:"source"` // vault | cartridge title
-	BM25Rank     int     `json:"bm25_rank,omitempty"`
-	VectorRank   int     `json:"vector_rank,omitempty"`
-	RRFScore     float64 `json:"rrf_score"`
-	EmbeddingTag string  `json:"embedding_tag,omitempty"`
+	ChunkID      int64    `json:"chunk_id"`
+	Text         string   `json:"text"`
+	DocumentID   int64    `json:"document_id,omitempty"`
+	EpisodeID    int64    `json:"episode_id,omitempty"`
+	AttachmentID int64    `json:"attachment_id,omitempty"`
+	Source       string   `json:"source"`               // vault | cartridge title
+	StoreKind    string   `json:"store_kind,omitempty"` // memory|knowledge
+	Title        string   `json:"title,omitempty"`      // session/document title
+	Tags         []string `json:"tags,omitempty"`
+	BM25Rank     int      `json:"bm25_rank,omitempty"`
+	VectorRank   int      `json:"vector_rank,omitempty"`
+	RRFScore     float64  `json:"rrf_score"`
+	EmbeddingTag string   `json:"embedding_tag,omitempty"`
 }
 
 // RRFK is the reciprocal-rank-fusion constant (Cormack et al.).
@@ -637,6 +747,7 @@ func (d *DB) HybridSearch(query string, p SearchParams) ([]Hit, error) {
 	if len(hits) > p.Limit {
 		hits = hits[:p.Limit]
 	}
+	d.decorateHits(hits)
 	return hits, nil
 }
 
@@ -1290,6 +1401,92 @@ func (d *DB) GetSetting(key string) (string, bool) {
 func (d *DB) SetSetting(key, jsonVal string) error {
 	_, err := d.sql.Exec(`INSERT INTO settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`, key, jsonVal)
 	return err
+}
+
+// GetSettingBool reads a JSON boolean setting (Cronos trust/mode toggles).
+// A missing key returns def; shell-trimmed legacy values ("1", "true") are
+// also accepted so toggles written by older builds keep working.
+func (d *DB) GetSettingBool(key string, def bool) bool {
+	v, ok := d.GetSetting(key)
+	if !ok {
+		return def
+	}
+	v = strings.TrimSpace(v)
+	switch strings.ToLower(strings.Trim(v, "\" ")) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	return def
+}
+
+// SetSettingBool persists a JSON boolean setting.
+func (d *DB) SetSettingBool(key string, val bool) error {
+	if val {
+		return d.SetSetting(key, "true")
+	}
+	return d.SetSetting(key, "false")
+}
+
+// TrustGrants returns remembered tool+context grants (Cronos Stage 3/5):
+// a JSON object keyed by scope strings ("github:write", "tool:shell_exec").
+func (d *DB) TrustGrants() map[string]bool {
+	out := map[string]bool{}
+	v, ok := d.GetSetting("cronos_trust_grants")
+	if !ok || strings.TrimSpace(v) == "" {
+		return out
+	}
+	var m map[string]bool
+	if err := json.Unmarshal([]byte(v), &m); err == nil && m != nil {
+		for k, val := range m {
+			if val && strings.TrimSpace(k) != "" {
+				out[k] = true
+			}
+		}
+	}
+	return out
+}
+
+// SetTrustGrants persists the grant map (revocation = key removal/false).
+func (d *DB) SetTrustGrants(grants map[string]bool) error {
+	b, err := json.Marshal(grants)
+	if err != nil {
+		return err
+	}
+	return d.SetSetting("cronos_trust_grants", string(b))
+}
+
+// GrantTrust records one remembered scope grant.
+func (d *DB) GrantTrust(scope string) error {
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		return nil
+	}
+	g := d.TrustGrants()
+	g[scope] = true
+	return d.SetTrustGrants(g)
+}
+
+// RevokeTrust removes one remembered scope grant.
+func (d *DB) RevokeTrust(scope string) error {
+	scope = strings.TrimSpace(scope)
+	g := d.TrustGrants()
+	delete(g, scope)
+	return d.SetTrustGrants(g)
+}
+
+// GetSettingString reads a trimmed string setting with a fallback.
+func (d *DB) GetSettingString(key, def string) string {
+	v, ok := d.GetSetting(key)
+	if !ok {
+		return def
+	}
+	v = strings.TrimSpace(strings.Trim(v, "\" "))
+	if v == "" {
+		return def
+	}
+	return v
 }
 
 // Stats returns quick vault counts.

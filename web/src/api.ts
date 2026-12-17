@@ -42,6 +42,8 @@ export interface ChatHandlers {
   onTracePartial(v: any): void;
   onDone(v: any): void;
   onError(msg: string): void;
+  /** Cronos Stage 11: structured answer blocks (questionnaire/files/choices). */
+  onBlocks?(blocks: any[]): void;
 }
 
 /** POST /api/v1/chat (SSE). Returns an abort function. */
@@ -90,7 +92,14 @@ export function streamChat(payload: any, h: ChatHandlers): () => void {
           if (!parsed) continue;
           if (ev === 'delta') h.onDelta(String(parsed.text ?? ''));
           else if (ev === 'trace_partial') h.onTracePartial(parsed);
-          else if (ev === 'done') h.onDone(parsed);
+          else if (ev === 'blocks') h.onBlocks?.(parsed.blocks || []);
+          else if (ev === 'done') {
+            // The dedicated "blocks" event precedes done; only surface
+            // done-carried blocks when no blocks event was seen (tracked
+            // via a one-shot flag on the handlers object shape is overkill
+            // here: server emits blocks event first, so prefer it).
+            h.onDone(parsed);
+          }
           else if (ev === 'error') h.onError(String(parsed.message ?? 'stream error'));
         }
       }
@@ -179,6 +188,27 @@ export class TermWidget {
     }, 30);
   }
 }
+
+// ---------- Cronos Stage 11 helpers (Trust / mode / snapshots / connectors / skills) ----------
+
+export const cronosTrust = () => get('/api/v1/trust');
+export const cronosGrant = (scope: string) => post('/api/v1/trust/grant', { scope });
+export const cronosRevoke = (scope: string) => post('/api/v1/trust/revoke', { scope });
+export const cronosHighAccess = (enabled: boolean) => post('/api/v1/trust/high-access', { enabled });
+export const cronosDecisions = (status = 'pending', limit = 50) => get(`/api/v1/decisions?status=${status}&limit=${limit}`);
+export const cronosAnswerDecision = (id: number, status: string, answer: any) =>
+  post(`/api/v1/decisions/${id}/answer`, { status, answer });
+export const cronosMode = () => get('/api/v1/mode');
+export const cronosSetMode = (mode: string) => post('/api/v1/mode', { mode });
+export const cronosSnapshots = () => get('/api/v1/snapshots');
+export const cronosRestoreSnapshot = (id: string) => post(`/api/v1/snapshots/${id}/restore`, {});
+export const cronosDeleteSnapshot = (id: string) => del(`/api/v1/snapshots?id=${encodeURIComponent(id)}`);
+export const cronosConnectors = () => get('/api/v1/connectors');
+export const cronosConnectorHealth = (provider: string, account = 'me') =>
+  get(`/api/v1/connectors/${provider}/health?account=${encodeURIComponent(account)}`);
+export const cronosSkillsLifecycle = () => get('/api/v1/skills/lifecycle');
+export const cronosDistillSkill = (run_id: string, name?: string) =>
+  post('/api/v1/skills/distill', { run_id, name: name || '' });
 
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 export function stripANSI(s: string): string {

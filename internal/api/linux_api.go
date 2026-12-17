@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,6 +67,9 @@ func (s *Server) linuxSessionsHTTP(w http.ResponseWriter, r *http.Request) {
 		if body.TimeoutS > 0 {
 			timeout = time.Duration(body.TimeoutS) * time.Second
 		}
+		if timeout > 10*time.Minute {
+			timeout = 10 * time.Minute
+		}
 		out, info, err := mgr.Exec(r.Context(), body.Name, body.Cmd, timeout)
 		resp := map[string]any{"ok": err == nil, "output": out, "session": info, "mode": s.Linux.Mode()}
 		if err != nil {
@@ -74,6 +80,9 @@ func (s *Server) linuxSessionsHTTP(w http.ResponseWriter, r *http.Request) {
 		tail := body.Tail
 		if tail <= 0 {
 			tail = 16 * 1024
+		}
+		if tail > 128*1024 {
+			tail = 128 * 1024
 		}
 		out, err := mgr.Read(body.Name, tail)
 		if err != nil {
@@ -108,6 +117,10 @@ func (s *Server) linuxJobHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "bad_request", "name and cmd required")
 			return
 		}
+		if !linuxJobNameRe.MatchString(body.Name) {
+			writeErr(w, 400, "bad_name", "invalid job name (lowercase letters, digits, _ -, max 32)")
+			return
+		}
 		if !s.Linux.Installed() {
 			writeErr(w, 400, "not_installed", "install Local Linux first (Store → Local Linux)")
 			return
@@ -133,18 +146,71 @@ func (s *Server) linuxJobHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "bad_json", err.Error())
 			return
 		}
-		target := body.PID
+		target := strings.TrimSpace(body.PID)
 		if target == "" {
 			writeErr(w, 400, "bad_request", "pid required (proot pidfiles live inside the rootfs; pass the pid returned at start)")
 			return
 		}
-		out, err := s.Linux.Exec(r.Context(), "kill "+target, 10*time.Second)
+		pidNum, perr := strconv.Atoi(target)
+		if perr != nil || pidNum <= 0 {
+			writeErr(w, 400, "bad_pid", "pid must be a positive integer")
+			return
+		}
+		out, err := s.Linux.Exec(r.Context(), "kill "+strconv.Itoa(pidNum), 10*time.Second)
 		s.audit("linux_job_stop", map[string]any{"name": body.Name, "pid": target})
 		writeJSON(w, 200, map[string]any{"ok": err == nil, "output": out})
 	default:
 		writeErr(w, 404, "not_found", "unknown linux job route")
 	}
 }
+
+// installManagedProot moves a downloaded proot binary into place
+// (<data>/linux/proot), makes it executable, and exec-probes it with
+// --version. Any failure leaves the previous binary untouched.
+func (s *Server) installManagedProot(downloaded string) error {
+	linuxDir := filepath.Join(s.Cfg.DataDir, "linux")
+	if err := os.MkdirAll(linuxDir, 0o755); err != nil {
+		return err
+	}
+	dest := filepath.Join(linuxDir, "proot")
+	tmp := dest + ".tmp"
+	data, err := os.ReadFile(downloaded)
+	if err != nil {
+		return fmt.Errorf("read downloaded proot: %w", err)
+	}
+	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return fmt.Errorf("stage proot: %w", err)
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("chmod proot: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, tmp, "--version").Output()
+	version := strings.TrimSpace(string(out))
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("proot binary does not run (--version): %w", err)
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("install proot: %w", err)
+	}
+	_ = os.Remove(downloaded)
+	s.audit("linux_proot_installed", map[string]any{"version": version})
+	probe := s.Linux.ProbeProot(context.Background())
+	detail := "proot binary installed and exec-probed"
+	if probe.OK {
+		detail = "proot installed; live probe passed (mode=proot)"
+	} else if probe.Detail != "" {
+		detail = "proot installed; probe: " + probe.Detail
+	}
+	s.notify("Linux runner ready", detail, "linux")
+	return nil
+}
+
+var linuxJobNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 func shellQuoteGo(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -171,6 +237,9 @@ func (s *Server) linuxExecHTTP(w http.ResponseWriter, r *http.Request) {
 	if body.TimeoutS > 0 {
 		timeout = time.Duration(body.TimeoutS) * time.Second
 	}
+	if timeout > 10*time.Minute {
+		timeout = 10 * time.Minute
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout+5*time.Second)
 	defer cancel()
 	out, err := s.Linux.Exec(ctx, body.Cmd, timeout)
@@ -189,6 +258,10 @@ func (s *Server) linuxPackHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pack := parts[4]
+	if pack != "dev" && pack != "media" {
+		writeErr(w, 400, "bad_pack", "pack must be dev or media")
+		return
+	}
 	if r.Method != "POST" {
 		writeErr(w, 405, "method_not_allowed", r.Method)
 		return

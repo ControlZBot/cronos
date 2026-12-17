@@ -219,12 +219,36 @@ func wireMessages(msgs []Message) []map[string]any {
 	return out
 }
 
+// ToolDef is one provider-native function definition (OpenAI-compatible).
+// Strict mode is requested when the provider opts in; servers that reject
+// strict fall back to best-effort schemas (validation still runs locally).
+type ToolDef struct {
+	Type        string `json:"type"` // "function"
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Parameters  any    `json:"parameters,omitempty"`
+	Strict      *bool  `json:"strict,omitempty"`
+}
+
+// ToolCall is one parsed native tool invocation.
+type ToolCall struct {
+	ID        string         `json:"id,omitempty"`
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments"`
+	// RawArguments is the provider's JSON string fragment, kept for audit.
+	RawArguments string `json:"raw_arguments,omitempty"`
+}
+
 type ChatRequest struct {
 	Model       string    `json:"model"`
 	Messages    []Message `json:"messages"`
 	Stream      bool      `json:"stream"`
 	Temperature *float64  `json:"temperature,omitempty"`
 	MaxTokens   int       `json:"max_tokens,omitempty"`
+	// Tools/ToolChoice carry provider-native function calling (Cronos
+	// Stage 3). Empty ⇒ plain completion (local JSON fallback path).
+	Tools      []ToolDef `json:"tools,omitempty"`
+	ToolChoice string    `json:"tool_choice,omitempty"`
 }
 
 // MarshalJSON renders Messages via wire() so Parts survive the round trip.
@@ -235,10 +259,13 @@ func (c ChatRequest) MarshalJSON() ([]byte, error) {
 		Stream      bool             `json:"stream"`
 		Temperature *float64         `json:"temperature,omitempty"`
 		MaxTokens   int              `json:"max_tokens,omitempty"`
+		Tools       []ToolDef        `json:"tools,omitempty"`
+		ToolChoice  string           `json:"tool_choice,omitempty"`
 	}
 	return json.Marshal(alias{
 		Model: c.Model, Messages: wireMessages(c.Messages), Stream: c.Stream,
 		Temperature: c.Temperature, MaxTokens: c.MaxTokens,
+		Tools: c.Tools, ToolChoice: c.ToolChoice,
 	})
 }
 
@@ -255,6 +282,10 @@ type StreamEvent struct {
 	Done  bool
 	Err   error
 	Usage *Usage
+	// ToolCalls accumulates native tool-call fragments for this chunk
+	// (streaming providers split arguments across deltas; callers that
+	// need complete calls should use ChatWithToolsOnce).
+	ToolCalls []ToolCall
 }
 
 func joinURL(base, path string) string {
@@ -332,10 +363,21 @@ func pickModel(p store.Provider, preferred string, offered []string) string {
 	return preferred
 }
 
+type streamToolCall struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content string `json:"content"`
+			Content   string           `json:"content"`
+			ToolCalls []streamToolCall `json:"tool_calls"`
 		} `json:"delta"`
 		Text string `json:"text"`
 	} `json:"choices"`
@@ -391,6 +433,17 @@ func StreamChat(ctx context.Context, p store.Provider, model string, messages []
 					sentAny = true
 					select {
 					case ch <- StreamEvent{Delta: txt}:
+					case <-ctx.Done():
+						return
+					}
+				}
+				if len(ch2.Delta.ToolCalls) > 0 {
+					var calls []ToolCall
+					for _, tc := range ch2.Delta.ToolCalls {
+						calls = append(calls, ToolCall{ID: tc.ID, Name: tc.Function.Name, RawArguments: tc.Function.Arguments})
+					}
+					select {
+					case ch <- StreamEvent{ToolCalls: calls}:
 					case <-ctx.Done():
 						return
 					}
@@ -464,6 +517,85 @@ func ChatOnce(ctx context.Context, p store.Provider, model string, messages []Me
 // usage accounting never has to guess. Alias kept separate for clarity.
 func ChatOnceUsage(ctx context.Context, p store.Provider, model string, messages []Message) (string, *Usage, error) {
 	return ChatOnce(ctx, p, model, messages)
+}
+
+// parseToolArguments decodes a provider tool-call arguments string into a
+// map. Empty/malformed arguments become an empty map (validation upstream
+// will reject missing required fields with a readable error).
+func parseToolArguments(raw string) map[string]any {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return map[string]any{}
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return map[string]any{}
+	}
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
+}
+
+// ChatWithToolsOnce runs a non-streaming completion with provider-native
+// tool definitions. It returns the text content plus any complete native
+// tool calls. When the provider returns no native calls, callers can
+// still parse the legacy {"name":...,"args":...} JSON from the text —
+// that fallback is what keeps small local models working (Cronos Stage 3).
+func ChatWithToolsOnce(ctx context.Context, p store.Provider, model string, messages []Message, tools []ToolDef) (string, []ToolCall, *Usage, error) {
+	if model == "" {
+		if offered, err := ProbeModels(ctx, p); err == nil {
+			model = pickModel(p, "", offered)
+		}
+	}
+	choice := ""
+	if len(tools) > 0 {
+		choice = "auto"
+	}
+	payload, _ := json.Marshal(ChatRequest{Model: model, Messages: messages, Stream: false, Tools: tools, ToolChoice: choice})
+	resp, err := doReq(ctx, p, "POST", "/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return "", nil, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return "", nil, nil, fmt.Errorf("provider %s returned %d: %s", p.Name, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	var v struct {
+		Choices []struct {
+			Message struct {
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"message"`
+			Text string `json:"text"`
+		} `json:"choices"`
+		Usage *Usage `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		return "", nil, nil, err
+	}
+	if len(v.Choices) == 0 {
+		return "", nil, v.Usage, fmt.Errorf("empty completion")
+	}
+	txt := v.Choices[0].Message.Content
+	if txt == "" {
+		txt = v.Choices[0].Text
+	}
+	var calls []ToolCall
+	for _, tc := range v.Choices[0].Message.ToolCalls {
+		calls = append(calls, ToolCall{
+			ID: tc.ID, Name: tc.Function.Name,
+			Arguments: parseToolArguments(tc.Function.Arguments), RawArguments: tc.Function.Arguments,
+		})
+	}
+	return txt, calls, v.Usage, nil
 }
 
 // ChatOnce2 is a convenience: non-streaming completion, first offered model.

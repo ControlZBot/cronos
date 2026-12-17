@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#101014</color>
+    <color name="ic_launcher_background">#07080A</color>
+    <!-- Cronos palette for XML surfaces (mirrors CognosColors). -->
+    <color name="cronos_backdrop">#07080A</color>
+    <color name="cronos_accent">#0A84FF</color>
+    <color name="cronos_accent_soft">#64A8FF</color>
+    <color name="cronos_panel">#F2101318</color>
+    <color name="cronos_surface_high">#1A1E24</color>
+    <color name="cronos_hairline">#26FFFFFF</color>
+    <color name="cronos_text_primary">#F5F7FA</color>
+    <color name="cronos_text_muted">#8791A0</color>
 </resources>

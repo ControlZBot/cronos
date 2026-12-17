@@ -54,27 +54,42 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
         statusView?.text = if (assistContextEnabled(context)) {
             "Ready — screen context will be labelled if the system provides it."
         } else {
-            "Ready — type a question. (Screen context is OFF; enable it in Settings → cognos.)"
+            "Ready — type a question. (Screen context is OFF; enable it in Settings → Cronos.)"
         }
         inputView?.requestFocus()
     }
 
     override fun onCreateContentView(): View {
         val ctx = context
-        val amber = Color.parseColor("#FFB000")
-        val surface = Color.parseColor("#141414")
-        val textCol = Color.parseColor("#F5F5F5")
-        val dim = Color.parseColor("#9E9E9E")
+        // Cronos palette (mirrors CognosColors; this is a platform View UI).
+        val accent = Color.parseColor("#0A84FF")
+        val panel = Color.parseColor("#F00D1015")      // GlassTint, translucent
+        val surface = Color.parseColor("#1A1E24")      // SurfaceHigh
+        val hairline = Color.parseColor("#26FFFFFF")
+        val textCol = Color.parseColor("#F5F7FA")
+        val dim = Color.parseColor("#8791A0")
+        fun rounded(fill: Int, radiusDp: Int, strokeDp: Int = 0, stroke: Int = 0) =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(fill)
+                cornerRadius = dp(radiusDp).toFloat()
+                if (strokeDp > 0) setStroke(dp(strokeDp), stroke)
+            }
 
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+            // Sheet: translucent graphite, rounded top corners, hairline.
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(panel)
+                val r = dp(28).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setStroke(dp(1), hairline)
+            }
+            setPadding(dp(20), dp(18), dp(20), dp(16))
         }
         val title = TextView(ctx).apply {
-            text = "cognos"
+            text = "Cronos"
             textSize = 20f
-            setTextColor(amber)
+            setTextColor(textCol)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
         val status = TextView(ctx).apply {
@@ -85,12 +100,12 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
         }
         statusView = status
         val input = EditText(ctx).apply {
-            hint = "Ask cognos…"
+            hint = "Ask Cronos…"
             setHintTextColor(dim)
             setTextColor(textCol)
             textSize = 16f
-            setBackgroundColor(surface)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(surface, 16, 1, hairline)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             minHeight = dp(52)
         }
         inputView = input
@@ -110,20 +125,23 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        fun actionButton(label: String, onClick: () -> Unit): Button {
+        fun actionButton(label: String, primary: Boolean, onClick: () -> Unit): Button {
             return Button(ctx).apply {
                 text = label
                 textSize = 13f
-                setTextColor(Color.BLACK)
-                setBackgroundColor(amber)
-                setPadding(dp(14), dp(8), dp(14), dp(8))
+                isAllCaps = false
+                setTextColor(if (primary) Color.WHITE else textCol)
+                background = if (primary) rounded(accent, 24) else rounded(surface, 24, 1, hairline)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
                 minHeight = dp(48)
+                minimumHeight = dp(48)
+                stateListAnimator = null
                 setOnClickListener { onClick() }
             }
         }
-        val ask = actionButton("Ask") { askCognos() }
-        val open = actionButton("Open app") { openFullApp() }
-        val close = actionButton("Close") { hide(); finish() }
+        val ask = actionButton("Ask", true) { askCognos() }
+        val open = actionButton("Open app", false) { openFullApp() }
+        val close = actionButton("Close", false) { hide(); finish() }
         val params = ViewGroup.MarginLayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { marginStart = dp(8) }
@@ -158,7 +176,7 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
             statusView?.text = "Type a question first."
             return
         }
-        statusView?.text = "Asking cognos…"
+        statusView?.text = "Asking Cronos…"
         answerView?.text = ""
         Thread {
             try {
@@ -188,14 +206,14 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
                         statusView?.text = "Done. (Full conversation continues in the app.)"
                         CognosService.recordAssistTest(context, "session_answered")
                     } else {
-                        answerView?.text = "cognos daemon returned HTTP $code — is it running on 127.0.0.1:8080?"
+                        answerView?.text = "Cronos daemon returned HTTP $code — is it running on 127.0.0.1:8080?"
                         statusView?.text = "Daemon error (HTTP $code)."
                         CognosService.recordAssistTest(context, "session_http_$code")
                     }
                 }
             } catch (e: Exception) {
                 postToUi {
-                    answerView?.text = "Could not reach the cognos daemon (127.0.0.1:8080). Start it, or tap Open app."
+                    answerView?.text = "Could not reach the Cronos daemon (127.0.0.1:8080). Start it, or tap Open app."
                     statusView?.text = "Daemon unreachable: ${e.message}"
                     CognosService.recordAssistTest(context, "session_unreachable")
                 }
@@ -219,7 +237,7 @@ class CognosVoiceSession(context: Context, handler: Handler?) : VoiceInteraction
                 }
                 context.startActivity(intent)
             } catch (_: Exception) {
-                statusView?.text = "Could not open the app — open cognos from the launcher."
+                statusView?.text = "Could not open the app — open Cronos from the launcher."
             }
         }
         hide()

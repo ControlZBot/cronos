@@ -85,13 +85,21 @@ object GenieXBridge {
                     val client = serverSocket!!.accept() ?: break
                     Executors.newCachedThreadPool().execute { handle(appCtx, client) }
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "geniex bridge stopped: ${e.message}")
             }
         }
         // Best-effort auto-load: first GGUF already on device (Store
         // downloads / LOCALFS) so the NPU path works with zero config.
-        scope.launch { autoLoadFirstGguf(appCtx) }
+        // Deferred ~8s: native SDK init faults surface seconds after start,
+        // and loading a model at process birth made first-launch crashes
+        // indistinguishable from UI crashes. Also opt-in via the
+        // COGNOS_GENIEX_AUTOLOAD system property for bring-up debugging.
+        scope.launch {
+            kotlinx.coroutines.delay(8_000)
+            if (System.getProperty("COGNOS_GENIEX_AUTOLOAD") == "0") return@launch
+            autoLoadFirstGguf(appCtx)
+        }
     }
 
     fun stop() {
@@ -109,7 +117,9 @@ object GenieXBridge {
         try {
             GenieXSdk.getInstance().init(context)
             sdkInited = true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable, not just Exception: SDK class loading performs
+            // System.loadLibrary("npu_jni"), whose failures are Errors.
             Log.w(TAG, "GenieXSdk.init failed: ${e.message}")
         }
     }
@@ -208,14 +218,18 @@ object GenieXBridge {
     }
 
     private suspend fun autoLoadFirstGguf(context: Context) {
-        if (llm != null) return
-        val candidates = modelSearchDirs(context)
-        for (dir in candidates) {
-            val gguf = findFirstGguf(dir, depth = 0) ?: continue
-            Log.i(TAG, "auto-loading first GGUF: ${gguf.absolutePath}")
-            importAndLoad(context, gguf.absolutePath, RuntimeIdValue.LLAMA_CPP.value, null, null)
-                .onFailure { Log.w(TAG, "auto-load failed: ${it.message}") }
-            return
+        try {
+            if (llm != null) return
+            val candidates = modelSearchDirs(context)
+            for (dir in candidates) {
+                val gguf = findFirstGguf(dir, depth = 0) ?: continue
+                Log.i(TAG, "auto-loading first GGUF: ${gguf.absolutePath}")
+                importAndLoad(context, gguf.absolutePath, RuntimeIdValue.LLAMA_CPP.value, null, null)
+                    .onFailure { Log.w(TAG, "auto-load failed: ${it.message}") }
+                return
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "auto-load skipped: ${e.message}")
         }
     }
 

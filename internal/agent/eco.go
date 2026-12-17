@@ -39,7 +39,14 @@ const (
 	EcoActive   = "active"
 	EcoSentinel = "sentinel"
 	EcoCatchUp  = "catching_up"
+	// Cronos Stage 7: deep sleep = sentinel + no AI work for ≥10m +
+	// local model unloaded. Work checkpoints persist; wake is best-effort.
+	EcoDeepSleep = "deep_sleep"
 )
+
+// EcoDeepSleepAfter is the idle window with no AI work before Cronos
+// unloads the local model and rests (approved plan: 10 minutes).
+const EcoDeepSleepAfter = 10 * time.Minute
 
 // EcoInputs is one telemetry sample for state computation.
 type EcoInputs struct {
@@ -64,7 +71,7 @@ type EcoInputs struct {
 // EcoStatus is the public snapshot (API + UI).
 type EcoStatus struct {
 	Mode            string   `json:"mode"`
-	State           string   `json:"state"` // active|sentinel|catching_up
+	State           string   `json:"state"` // active|sentinel|catching_up|deep_sleep
 	Reasons         []string `json:"reasons"`
 	BatteryPct      int      `json:"battery_pct"`
 	BatteryKnown    bool     `json:"battery_known"`
@@ -77,6 +84,12 @@ type EcoStatus struct {
 	ConsolidationOK bool     `json:"consolidation_running"`
 	HotTools        []string `json:"hot_tools"`
 	ColdTools       []string `json:"cold_tools"`
+	// Cronos Stage 7 power fields.
+	Power          string `json:"power"` // active|sentinel|deep_sleep
+	AIActive       bool   `json:"ai_active"`
+	ModelLoaded    bool   `json:"model_loaded"`
+	SleepSince     string `json:"sleep_since,omitempty"`
+	BackgroundNote string `json:"background_note,omitempty"`
 	// Signals (v3.3): wrapper-pushed device state driving the decision.
 	Signals EcoSignals `json:"signals"`
 }
@@ -102,6 +115,9 @@ type EcoController struct {
 	state     string
 	reasons   []string
 	lastCatch time.Time
+	// Cronos Stage 7 deep-sleep bookkeeping.
+	sleepSince  time.Time
+	modelLoaded bool
 	// Sample telemetry from the device bridge (wired by the API layer).
 	Sample func() EcoInputs
 	// Counters (wired by the API layer; nil ⇒ zeros).
@@ -116,6 +132,15 @@ type EcoController struct {
 	OnChargingTasks func(ctx context.Context)
 	// PendingChargingFn counts tasks waiting for plug-in.
 	PendingChargingFn func() int64
+	// AIActiveFn (Stage 7): true while agent runs/downloads/consolidation
+	// are genuinely working. Deep sleep never engages while true.
+	AIActiveFn func() bool
+	// ModelLoadedFn reports whether a local model server is loaded.
+	ModelLoadedFn func() bool
+	// OnDeepSleep fires once per sleep entry (API layer unloads the local
+	// model + stops polling). OnWake fires on exit from deep sleep.
+	OnDeepSleep func(ctx context.Context)
+	OnWake      func(ctx context.Context)
 }
 
 // NewEcoController returns a controller in Auto mode.
@@ -196,8 +221,19 @@ func roundDuration(d time.Duration) string {
 	return fmt.Sprintf("%.1fh", d.Hours())
 }
 
+// aiActiveNow reports genuine AI work from the wired hook (false when
+// unwired — tests/desktop then treat idle purely by timestamps).
+func (e *EcoController) aiActiveNow() bool {
+	if e.AIActiveFn == nil {
+		return false
+	}
+	return e.AIActiveFn()
+}
+
 // Tick recomputes state from a fresh sample and fires catch-up hooks on a
 // sentinel→active transition. Safe to call every scheduler tick; cheap.
+// Stage 7: sentinel + ≥10m idle + no AI work ⇒ deep_sleep (model unload
+// hook fired once). Any activity/charging ends sleep via catch-up.
 func (e *EcoController) Tick(ctx context.Context) EcoStatus {
 	var in EcoInputs
 	if e.Sample != nil {
@@ -207,21 +243,49 @@ func (e *EcoController) Tick(ctx context.Context) EcoStatus {
 		in.Now = time.Now()
 	}
 	sentinel, reasons := e.evaluate(in)
+	aiActive := e.aiActiveNow()
+	idleOK := !in.LastActivity.IsZero() && in.Now.Sub(in.LastActivity) >= EcoDeepSleepAfter
+	wantSleep := sentinel && idleOK && !aiActive && !in.Charging
 
 	e.mu.Lock()
 	prev := e.state
-	if sentinel {
+	wasSleeping := prev == EcoDeepSleep
+	if wantSleep {
+		e.state = EcoDeepSleep
+		if e.sleepSince.IsZero() {
+			e.sleepSince = in.Now
+		}
+		if e.ModelLoadedFn != nil {
+			e.modelLoaded = e.ModelLoadedFn()
+		}
+	} else if sentinel {
 		e.state = EcoSentinel
-	} else if prev == EcoSentinel {
+		e.sleepSince = time.Time{}
+	} else if prev == EcoSentinel || prev == EcoDeepSleep {
 		e.state = EcoCatchUp
 		e.lastCatch = time.Now()
+		e.sleepSince = time.Time{}
 	} else {
 		e.state = EcoActive
 	}
 	e.reasons = reasons
 	e.mu.Unlock()
 
-	if prev == EcoSentinel && !sentinel {
+	if wantSleep && !wasSleeping && e.OnDeepSleep != nil {
+		e.OnDeepSleep(ctx)
+		// The hook unloads the model; reflect that honestly if it did.
+		if e.ModelLoadedFn != nil && !e.ModelLoadedFn() {
+			e.mu.Lock()
+			e.modelLoaded = false
+			e.mu.Unlock()
+		}
+	}
+	if wasSleeping && !wantSleep {
+		if e.OnWake != nil {
+			e.OnWake(ctx)
+		}
+	}
+	if (prev == EcoSentinel || prev == EcoDeepSleep) && !sentinel {
 		if e.OnChargingTasks != nil {
 			e.OnChargingTasks(ctx)
 		}
@@ -241,6 +305,8 @@ func (e *EcoController) Status(in EcoInputs) EcoStatus {
 	e.mu.Lock()
 	mode, state, reasons := e.mode, e.state, append([]string(nil), e.reasons...)
 	lastCatch := e.lastCatch
+	sleepSince := e.sleepSince
+	modelLoaded := e.modelLoaded
 	e.mu.Unlock()
 	if in.Now.IsZero() && e.Sample != nil {
 		in = e.Sample()
@@ -274,6 +340,27 @@ func (e *EcoController) Status(in EcoInputs) EcoStatus {
 	if e.GateFn != nil {
 		st.ConsolidationOK = e.GateFn()
 	}
+	// Stage 7 power projection.
+	st.AIActive = e.aiActiveNow()
+	if e.ModelLoadedFn != nil {
+		st.ModelLoaded = e.ModelLoadedFn() || modelLoaded
+	} else {
+		st.ModelLoaded = modelLoaded
+	}
+	switch state {
+	case EcoDeepSleep:
+		st.Power = EcoDeepSleep
+		st.BackgroundNote = "Deep sleep: local model unloaded after 10m without AI work. Approved tasks resume best-effort on wake; Android/OEM may defer background work."
+		if !sleepSince.IsZero() {
+			st.SleepSince = sleepSince.Format(time.RFC3339)
+		}
+	case EcoSentinel:
+		st.Power = EcoSentinel
+		st.BackgroundNote = "Quiet sentinel: no active AI work. Local model unloads after 10m idle (deep sleep)."
+	default:
+		st.Power = EcoActive
+		st.BackgroundNote = "Background work is best-effort: approved tasks continue while active and checkpoint progress; force-stop/OEM killers may defer them."
+	}
 	st.Signals = EcoSignals{
 		Present:  in.ScreenKnown || !in.ScreenAt.IsZero(),
 		Fresh:    in.SignalsOK,
@@ -300,16 +387,38 @@ func (e *EcoController) IsSentinel() bool {
 		e.mu.Lock()
 		e.reasons = reasons
 		if sentinel {
-			e.state = EcoSentinel
-		} else if e.state == EcoSentinel {
+			if e.state != EcoDeepSleep {
+				e.state = EcoSentinel
+			}
+		} else if e.state == EcoSentinel || e.state == EcoDeepSleep {
 			e.state = EcoActive
+			e.sleepSince = time.Time{}
 		}
 		e.mu.Unlock()
 		return sentinel
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.state == EcoSentinel
+	return e.state == EcoSentinel || e.state == EcoDeepSleep
+}
+
+// IsDeepSleep reports the Stage 7 sleep state (model unloaded, idle).
+func (e *EcoController) IsDeepSleep() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.state == EcoDeepSleep
+}
+
+// Wake ends deep sleep immediately (user returned / task resumed).
+func (e *EcoController) Wake(ctx context.Context) {
+	e.mu.Lock()
+	was := e.state == EcoDeepSleep
+	e.state = EcoActive
+	e.sleepSince = time.Time{}
+	e.mu.Unlock()
+	if was && e.OnWake != nil {
+		e.OnWake(ctx)
+	}
 }
 
 // ConsolidationAllowed is the writer-queue gate: false in sentinel.

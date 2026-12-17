@@ -61,6 +61,33 @@ func (s *Server) newEcoController() *agent.EcoController {
 	eco.GateFn = func() bool { return !eco.IsSentinel() }
 	eco.OnCatchUp = func(ctx context.Context) { s.ecoCatchUpSweep(ctx) }
 	eco.OnChargingTasks = func(ctx context.Context) { s.runChargingTasks(ctx) }
+	// Cronos Stage 7: deep sleep unloads the local model after 10m without
+	// AI work. Active = agent runs in flight or downloads running.
+	eco.AIActiveFn = func() bool {
+		if s.Agent != nil && s.Agent.ActiveRunCount() > 0 {
+			return true
+		}
+		if s.DL != nil {
+			for _, j := range s.DL.Jobs() {
+				if j.Status == "running" || j.Status == "queued" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	eco.ModelLoadedFn = func() bool {
+		s.localMu.Lock()
+		defer s.localMu.Unlock()
+		return s.localProcID > 0
+	}
+	eco.OnDeepSleep = func(ctx context.Context) {
+		s.stopLocalServer()
+		log.Printf("eco: deep sleep — local model unloaded (10m without AI work)")
+	}
+	eco.OnWake = func(ctx context.Context) {
+		log.Printf("eco: wake from deep sleep")
+	}
 	return eco
 }
 

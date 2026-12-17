@@ -7,6 +7,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -470,7 +471,10 @@ func (d *DB) ListAudit(limit int) ([]AuditEntry, error) {
 
 // ---------- skills ----------
 
-// Skill is a saved successful-run template.
+// Skill is a saved successful-run template. Cronos Stage 10 adds
+// provenance (source run), a capability fingerprint (tools it needs),
+// and lifecycle state: sandbox (session-only, untested) → permanent
+// (verified + approved), or disabled/retired.
 type Skill struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -480,16 +484,30 @@ type Skill struct {
 	SuccessCount int    `json:"success_count"`
 	LastRunAt    string `json:"last_run_at,omitempty"`
 	CreatedAt    string `json:"created_at"`
+	// Stage 10 lifecycle fields (empty/legacy rows default sensibly).
+	SourceRunID      string `json:"source_run_id,omitempty"`
+	CapabilitiesJSON string `json:"capabilities_json,omitempty"`
+	State            string `json:"state,omitempty"` // sandbox|permanent|disabled|retired
 }
 
 // UpsertSkill inserts or updates a skill by name (does not reset counters).
+// Stage 10: lifecycle fields are written on insert; on conflict only
+// goal/steps/source/capabilities update (state changes go through
+// SetSkillState so promotion stays gated).
 func (d *DB) UpsertSkill(s Skill) (int64, error) {
 	if s.StepsJSON == "" {
 		s.StepsJSON = "[]"
 	}
-	_, err := d.sql.Exec(`INSERT INTO skills(name,goal,steps_json,created_at) VALUES(?,?,?,?)
-	 ON CONFLICT(name) DO UPDATE SET goal=excluded.goal, steps_json=excluded.steps_json`,
-		s.Name, s.Goal, s.StepsJSON, ts(d.now()))
+	if s.CapabilitiesJSON == "" {
+		s.CapabilitiesJSON = "[]"
+	}
+	if s.State == "" {
+		s.State = "permanent"
+	}
+	_, err := d.sql.Exec(`INSERT INTO skills(name,goal,steps_json,created_at,source_run_id,capabilities_json,state) VALUES(?,?,?,?,?,?,?)
+	 ON CONFLICT(name) DO UPDATE SET goal=excluded.goal, steps_json=excluded.steps_json,
+	 source_run_id=excluded.source_run_id, capabilities_json=excluded.capabilities_json`,
+		s.Name, s.Goal, s.StepsJSON, ts(d.now()), s.SourceRunID, s.CapabilitiesJSON, s.State)
 	if err != nil {
 		return 0, err
 	}
@@ -500,7 +518,8 @@ func (d *DB) UpsertSkill(s Skill) (int64, error) {
 
 // ListSkills returns all skills by name.
 func (d *DB) ListSkills() ([]Skill, error) {
-	rows, err := d.sql.Query(`SELECT id,name,goal,steps_json,run_count,success_count,COALESCE(last_run_at,''),created_at FROM skills ORDER BY name`)
+	rows, err := d.sql.Query(`SELECT id,name,goal,steps_json,run_count,success_count,COALESCE(last_run_at,''),created_at,
+	 COALESCE(source_run_id,''),COALESCE(capabilities_json,'[]'),COALESCE(state,'permanent') FROM skills ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -508,12 +527,48 @@ func (d *DB) ListSkills() ([]Skill, error) {
 	var out []Skill
 	for rows.Next() {
 		var s Skill
-		if err := rows.Scan(&s.ID, &s.Name, &s.Goal, &s.StepsJSON, &s.RunCount, &s.SuccessCount, &s.LastRunAt, &s.CreatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Goal, &s.StepsJSON, &s.RunCount, &s.SuccessCount, &s.LastRunAt, &s.CreatedAt,
+			&s.SourceRunID, &s.CapabilitiesJSON, &s.State); err != nil {
 			return nil, err
+		}
+		if s.State == "" {
+			s.State = "permanent"
 		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// GetSkillByName returns one skill (nil, false when absent).
+func (d *DB) GetSkillByName(name string) (*Skill, bool, error) {
+	skills, err := d.ListSkills()
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range skills {
+		if skills[i].Name == name {
+			return &skills[i], true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// SetSkillState transitions lifecycle state (sandbox|permanent|disabled|retired).
+func (d *DB) SetSkillState(id int64, state string) error {
+	switch state {
+	case "sandbox", "permanent", "disabled", "retired":
+	default:
+		return fmt.Errorf("invalid skill state %q", state)
+	}
+	res, err := d.sql.Exec(`UPDATE skills SET state=? WHERE id=?`, state, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("skill #%d not found", id)
+	}
+	return nil
 }
 
 // RecordSkillUse bumps counters after a run.

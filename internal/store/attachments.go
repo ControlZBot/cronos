@@ -90,6 +90,15 @@ func (d *DB) ListAttachments(sessionID, episodeID int64) ([]Attachment, error) {
 	return out, rows.Err()
 }
 
+// SetEpisodeBlocks records structured answer blocks JSON on the episode.
+func (d *DB) SetEpisodeBlocks(episodeID int64, blocksJSON string) error {
+	if blocksJSON == "" {
+		blocksJSON = "[]"
+	}
+	_, err := d.sql.Exec(`UPDATE episodes SET blocks_json=? WHERE id=?`, blocksJSON, episodeID)
+	return err
+}
+
 // SetEpisodeAttachments records the attachment IDs JSON on the episode row.
 func (d *DB) SetEpisodeAttachments(episodeID int64, ids []int64) error {
 	b, _ := json.Marshal(ids)
@@ -108,8 +117,8 @@ func (d *DB) EpisodeChain(episodeID int64) ([]Episode, error) {
 		seen[cur] = true
 		var e Episode
 		var parent *int64
-		err := d.sql.QueryRow(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]')
-		 FROM episodes WHERE id=?`, cur).Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON)
+		err := d.sql.QueryRow(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]'),COALESCE(blocks_json,'[]')
+		 FROM episodes WHERE id=?`, cur).Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON, &e.BlocksJSON)
 		if err != nil {
 			break
 		}
@@ -130,7 +139,7 @@ func (d *DB) EpisodeChain(episodeID int64) ([]Episode, error) {
 
 // EpisodeBranches lists episodes whose parent is parentID (regenerations).
 func (d *DB) EpisodeBranches(parentID int64) ([]Episode, error) {
-	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]')
+	rows, err := d.sql.Query(`SELECT id,session_id,role,content,provider,model,latency_ms,tokens_in,tokens_out,tool_calls_json,context_trace_json,tags_json,created_at,parent_episode_id,COALESCE(attachments_json,'[]'),COALESCE(blocks_json,'[]')
 	 FROM episodes WHERE parent_episode_id=? ORDER BY id`, parentID)
 	if err != nil {
 		return nil, fmt.Errorf("branches: %w", err)
@@ -140,7 +149,7 @@ func (d *DB) EpisodeBranches(parentID int64) ([]Episode, error) {
 	for rows.Next() {
 		var e Episode
 		var parent *int64
-		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON); err != nil {
+		if err := rows.Scan(&e.ID, &e.SessionID, &e.Role, &e.Content, &e.Provider, &e.Model, &e.LatencyMs, &e.TokensIn, &e.TokensOut, &e.ToolCallsJSON, &e.ContextTraceJSON, &e.TagsJSON, &e.CreatedAt, &parent, &e.AttachmentsJSON, &e.BlocksJSON); err != nil {
 			return nil, err
 		}
 		if parent != nil {

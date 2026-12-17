@@ -1,6 +1,8 @@
 plugins {
-    id("com.android.application") version "8.13.1"
-    id("org.jetbrains.kotlin.android") version "2.3.0"
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -11,9 +13,16 @@ android {
         applicationId = "com.cognos"
         // 27 (was 26): GenieX Android SDK requires minSdk 27.
         minSdk = 27
-        targetSdk = 34
-        versionCode = 42
-        versionName = "4.2.0"
+        // 36: Compose redesign raises targetSdk deliberately (plan Stage 2) —
+        // edge-to-edge, predictive back, FGS and permission behavior are
+        // verified against API 36 semantics in CI + on-device milestones.
+        targetSdk = 36
+        versionCode = 43
+        versionName = "4.2.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables {
+            useSupportLibrary = true
+        }
     }
 
     // Optional release signing from CI secrets (v4.1): set
@@ -46,23 +55,66 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-}
+    // Kotlin 2.3 removed kotlinOptions{ jvmTarget:String } — compilerOptions DSL.
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
+    }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
     }
 }
 
 dependencies {
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    // Compose (versions pinned by the BOM in the catalog) + Material 3.
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.graphics.shapes)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.splashscreen)
+    implementation(libs.haze)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    // Networking + serialization.
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+
     // v4 Stage G3: WorkManager periodic sync (Android 15/16 compliant
     // replacement for timed pings) + coroutines for the worker.
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation(libs.androidx.work.runtime.ktx)
+
     // v4.2: GenieX — Qualcomm's on-device LLM runtime (Hexagon NPU via
     // llama.cpp GGUF or QAIRT bundles). Developer-preview API: version
     // pinned deliberately; bump only with bridge re-verification.
     // Ships arm64-v8a native libs; no NDK needed.
-    implementation("com.qualcomm.qti:geniex-android:0.13.0")
+    implementation(libs.geniex.android)
+
+    // Tests.
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }
+
+// The native redesign drops AppCompat (ComponentActivity + Compose). Keep the
+// dependency out entirely so no AppCompatActivity can creep back in.

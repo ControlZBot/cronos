@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">cognos</string>
-    <string name="widget_description">Ask cognos or open Today</string>
+    <string name="app_name">Cronos</string>
+    <string name="widget_description">Ask Cronos or open Today</string>
+    <string name="widget_ask">Ask Cronos</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_ask_cd">Ask Cronos</string>
+    <string name="widget_today_cd">Open Today in Cronos</string>
+    <!-- Launcher shortcuts (shortcuts.xml requires @string refs on API 36 aapt2) -->
     <string name="shortcut_today_short">Today</string>
-    <string name="shortcut_today_long">cognos Today</string>
+    <string name="shortcut_today_long">Cronos Today</string>
     <string name="shortcut_inbox_short">Inbox</string>
-    <string name="shortcut_inbox_long">cognos inbox</string>
+    <string name="shortcut_inbox_long">Cronos inbox</string>
     <string name="shortcut_memory_short">Memory</string>
-    <string name="shortcut_memory_long">cognos memory</string>
-    <string name="shortcut_assistant_short">Assistant</string>
-    <string name="shortcut_assistant_long">Open cognos assistant</string>
-    <string name="shortcut_disabled_message">Open cognos first</string>
+    <string name="shortcut_memory_long">Cronos memory</string>
+    <string name="shortcut_assist_short">Assistant</string>
+    <string name="shortcut_assist_long">Open Cronos assistant</string>
+    <string name="shortcut_disabled">Open Cronos first</string>
 </resources>
