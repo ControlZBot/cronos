@@ -54,6 +54,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +81,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -195,6 +197,8 @@ fun ChatScreen(
     var trayOpen by remember { mutableStateOf(false) }
     var taskOpen by remember { mutableStateOf(false) }
     var findOpen by remember { mutableStateOf(false) }
+    var chatSearchOpen by remember { mutableStateOf(false) }
+    var chatSearchQuery by remember { mutableStateOf("") }
     // Release pass: per-tap camera (one photo → attachment pipeline).
     val camera = com.cognos.ui.components.rememberCameraCapture(
         onPhoto = { f -> vm.attachFile(f) },
@@ -287,6 +291,12 @@ fun ChatScreen(
     }
 
     val rows = remember(state.messages) { buildRows(state.messages) }
+    val visibleRows = remember(state.messages, chatSearchQuery) {
+        val query = chatSearchQuery.trim()
+        if (query.isBlank()) rows else buildRows(
+            state.messages.filter { it.text.contains(query, ignoreCase = true) },
+        )
+    }
     val showJump = !followTail && state.messages.isNotEmpty()
     val orbPhase = when {
         state.sending -> OrbPhase.Thinking
@@ -332,13 +342,23 @@ fun ChatScreen(
                         bottom = bottomBarH + CognosSpacing.sm,
                     ),
                 ) {
-                    itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, r -> r.kind }) { index, row ->
+                    if (chatSearchQuery.isNotBlank() && visibleRows.isEmpty()) {
+                        item(key = "chat-search-empty") {
+                            Text(
+                                "No messages match “${chatSearchQuery.trim()}”.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(CognosSpacing.xl),
+                            )
+                        }
+                    }
+                    itemsIndexed(visibleRows, key = { _, r -> r.key }, contentType = { _, r -> r.kind }) { index, row ->
                         Box(modifier = Modifier.animateItem()) {
                             when (row) {
                                 is ChatRow.Day -> DaySeparator(row.label)
                                 is ChatRow.Msg -> {
-                                    val prev = rows.getOrNull(index - 1) as? ChatRow.Msg
-                                    val next = rows.getOrNull(index + 1) as? ChatRow.Msg
+                                    val prev = visibleRows.getOrNull(index - 1) as? ChatRow.Msg
+                                    val next = visibleRows.getOrNull(index + 1) as? ChatRow.Msg
                                     val firstOfGroup = prev == null || prev.message.role != row.message.role
                                     val lastOfGroup = next == null || next.message.role != row.message.role
                                     Bubble(
@@ -367,7 +387,28 @@ fun ChatScreen(
                 else CognosOrb(phase = orbPhase, size = 32.dp, staticMode = reducedMotion, motes = false)
             },
             trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (chatSearchOpen) {
+                        OutlinedTextField(
+                            value = chatSearchQuery,
+                            onValueChange = { chatSearchQuery = it },
+                            modifier = Modifier.widthIn(min = 112.dp, max = 184.dp),
+                            singleLine = true,
+                            placeholder = { Text("Find in chat", maxLines = 1) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    chatSearchQuery = ""
+                                    chatSearchOpen = false
+                                }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Close chat search")
+                                }
+                            },
+                        )
+                    } else {
+                        GlassIconButton(Icons.Outlined.Search, "Find in chat") {
+                            chatSearchOpen = true
+                        }
+                    }
                     EcoMiniChip(mode = state.ecoMode, ecoState = state.ecoState, onClick = { vm.cycleEco() })
                     GlassIconButton(Icons.Outlined.GridView, "Sections", onOpenSections)
                 }
