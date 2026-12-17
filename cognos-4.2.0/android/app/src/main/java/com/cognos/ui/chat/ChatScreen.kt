@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -155,6 +156,8 @@ fun ChatScreen(
     var trayOpen by remember { mutableStateOf(false) }
     var taskOpen by remember { mutableStateOf(false) }
     var findOpen by remember { mutableStateOf(false) }
+    var messageSearchOpen by remember { mutableStateOf(false) }
+    var messageSearchQuery by remember { mutableStateOf("") }
     // Release pass: per-tap camera (one photo → attachment pipeline).
     val camera = com.cognos.ui.components.rememberCameraCapture(
         onPhoto = { f -> vm.attachFile(f) },
@@ -242,6 +245,12 @@ fun ChatScreen(
     }
 
     val rows = remember(state.messages) { buildRows(state.messages) }
+    val visibleRows = remember(rows, messageSearchQuery) {
+        if (messageSearchQuery.isBlank()) rows
+        else rows.filterIsInstance<ChatRow.Msg>().filter {
+            it.message.text.contains(messageSearchQuery.trim(), ignoreCase = true)
+        }
+    }
     val showJump = !followTail && state.messages.isNotEmpty()
     val orbPhase = when {
         state.sending -> OrbPhase.Thinking
@@ -262,7 +271,39 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (messageSearchOpen) {
+                    OutlinedTextField(
+                        value = messageSearchQuery,
+                        onValueChange = { messageSearchQuery = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("Find in this chat") },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                messageSearchQuery = ""
+                                messageSearchOpen = false
+                            }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Close chat search")
+                            }
+                        },
+                    )
+                } else {
+                    IconButton(
+                        onClick = { messageSearchOpen = true },
+                        modifier = Modifier.semantics { contentDescription = "Find in this chat" },
+                    ) {
+                        Icon(Icons.Outlined.Search, contentDescription = null)
+                    }
+                }
                 EcoMiniChip(mode = state.ecoMode, ecoState = state.ecoState, onClick = { vm.cycleEco() })
+            }
+            if (messageSearchOpen && messageSearchQuery.isNotBlank()) {
+                Text(
+                    if (visibleRows.isEmpty()) "No matching messages" else "${visibleRows.size} matching messages",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.xs),
+                )
             }
 
             if (state.messages.isEmpty()) {
@@ -280,13 +321,13 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = CognosSpacing.md),
                 ) {
-                    itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, r -> r.kind }) { index, row ->
+                    itemsIndexed(visibleRows, key = { _, r -> r.key }, contentType = { _, r -> r.kind }) { index, row ->
                         Box(modifier = Modifier.animateItem()) {
                             when (row) {
                                 is ChatRow.Day -> DaySeparator(row.label)
                                 is ChatRow.Msg -> {
-                                    val prev = rows.getOrNull(index - 1) as? ChatRow.Msg
-                                    val next = rows.getOrNull(index + 1) as? ChatRow.Msg
+                                    val prev = visibleRows.getOrNull(index - 1) as? ChatRow.Msg
+                                    val next = visibleRows.getOrNull(index + 1) as? ChatRow.Msg
                                     val firstOfGroup = prev == null || prev.message.role != row.message.role
                                     val lastOfGroup = next == null || next.message.role != row.message.role
                                     Bubble(
