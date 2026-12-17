@@ -1,6 +1,15 @@
 package com.cognos.ui.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -161,6 +170,7 @@ fun inlineAnnotated(raw: String): AnnotatedString = buildAnnotatedString {
 @Composable
 fun MarkdownText(source: String, modifier: Modifier = Modifier) {
     val blocks = parseMarkdown(source)
+    val clipboard = LocalClipboardManager.current
     Column(modifier = modifier.fillMaxWidth()) {
         blocks.forEach { block ->
             when (block) {
@@ -179,16 +189,39 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                     modifier = Modifier.padding(top = CognosSpacing.sm, bottom = CognosSpacing.xs),
                 )
                 is MdBlock.Code -> Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth().padding(bottom = CognosSpacing.sm),
                 ) {
-                    SelectionContainer {
-                        Text(
-                            block.text,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            modifier = Modifier.padding(CognosSpacing.md),
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = CognosSpacing.md, end = CognosSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                block.lang?.uppercase() ?: "CODE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { clipboard.setText(AnnotatedString(block.text)) },
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy code")
+                            }
+                        }
+                        SelectionContainer {
+                            Text(
+                                block.text,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                modifier = Modifier.fillMaxWidth().padding(
+                                    start = CognosSpacing.md,
+                                    end = CognosSpacing.md,
+                                    bottom = CognosSpacing.md,
+                                ),
+                            )
+                        }
                     }
                 }
                 is MdBlock.BulletList -> Column(modifier = Modifier.padding(bottom = CognosSpacing.sm)) {
