@@ -548,11 +548,10 @@ class CognosBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     private fun Modifier.clickableTransparent(onClick: () -> Unit): Modifier =
-        this.then(
-            clickable(
-                interactionSource = MutableInteractionSource(),
-                indication = null,
-            ) { onClick() },
+        clickable(
+            interactionSource = MutableInteractionSource(),
+            indication = null,
+            onClick = onClick,
         )
 
     private fun openApp() {
