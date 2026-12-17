@@ -216,6 +216,7 @@ func (e *Engine) StartOpts(goal, source string, opts StartOptions) *Run {
 		Role:           opts.Role,
 		AllowedTools:   opts.AllowedTools,
 		Model:          opts.Model,
+		Complete:       opts.Complete,
 	}
 	e.mu.Lock()
 	if e.runs == nil {
@@ -563,7 +564,7 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 			return
 		}
 		r.setStatus("planning")
-		out, err := e.complete(ctx, history)
+		out, err := e.completeRun(ctx, r, history)
 		if err != nil {
 			r.addStep(Step{Index: step, Tool: "(llm)", Err: err.Error(), At: time.Now()})
 			r.finish("failed")
@@ -576,7 +577,7 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 		if !ok {
 			// One repair retry with feedback.
 			history += "\n\nYour last reply was not a valid tool-call JSON object. Reply again with ONLY the JSON object.\nPrevious: " + truncate(out, 800)
-			out2, err2 := e.complete(ctx, history)
+			out2, err2 := e.completeRun(ctx, r, history)
 			if err2 != nil {
 				r.addStep(Step{Index: step, Tool: "(llm)", Err: err2.Error(), At: time.Now()})
 				r.finish("failed")
@@ -791,6 +792,15 @@ func (r *Run) addStep(s Step) {
 	if r.db != nil {
 		_ = r.db.AddAgentStep(r.ID, s.Index, s.Tool, s.Args, s.Output, s.Err, s.Success, s.At)
 	}
+}
+
+func (e *Engine) completeRun(ctx context.Context, r *Run, prompt string) (string, error) {
+	if r != nil && r.Complete != nil {
+		ctx2, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		return r.Complete(ctx2, prompt)
+	}
+	return e.complete(ctx, prompt)
 }
 
 func (e *Engine) complete(ctx context.Context, prompt string) (string, error) {
