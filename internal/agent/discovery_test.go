@@ -1,9 +1,10 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
-	"context"
 	"time"
 )
 
@@ -76,5 +77,27 @@ func TestTopLevelRunAlwaysPerformsRegistryDiscovery(t *testing.T) {
 	}
 	if run.Summary != "Hello." {
 		t.Fatalf("run summary = %q", run.Summary)
+	}
+}
+
+func TestLegacyToolSchemaPreservesPrimitiveTypeHints(t *testing.T) {
+	schema := parseLegacyParams(`{"attachment_id":"integer","prompt?":"string","enabled?":"boolean","limit?":"number"}`)
+	var decoded struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(schema, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"attachment_id": "integer",
+		"prompt": "string",
+		"enabled": "boolean",
+		"limit": "number",
+	} {
+		if got := decoded.Properties[name].Type; got != want {
+			t.Errorf("%s type = %q, want %q; schema=%s", name, got, want, schema)
+		}
 	}
 }
