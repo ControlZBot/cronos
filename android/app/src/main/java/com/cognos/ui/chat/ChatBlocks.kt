@@ -34,10 +34,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cognos.data.api.AnswerBlock
 import com.cognos.data.api.BlockOption
+import com.cognos.ui.components.ContentCard
 import com.cognos.ui.theme.CognosSpacing
-import com.cognos.ui.theme.GlassSurface
 import com.cognos.ui.theme.SeamlessMotion
-import com.cognos.ui.theme.SmoothShape
 import com.cognos.ui.theme.rememberReducedMotion
 
 /**
@@ -100,7 +99,7 @@ fun AnswerBlocks(
                     )
                 }
                 "error" -> {
-                    GlassSurface(shape = SmoothShape(16f)) {
+                    ContentCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.padding(CognosSpacing.md),
                             verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +142,7 @@ private fun QuestionnaireCard(
 ) {
     var answers by remember(block.decision_id, block.questions.size) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var submitted by remember(block.decision_id) { mutableStateOf(false) }
-    GlassSurface(shape = RoundedCornerShape(18.dp)) {
+    ContentCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(CognosSpacing.md).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CognosSpacing.xs),
@@ -155,13 +154,12 @@ private fun QuestionnaireCard(
                 Text(q.prompt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 q.options.forEach { opt ->
                     val selected = answers[q.id] == opt.id
-                    GlassSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                            .clickable(enabled = !submitted) {
-                                answers = answers + (q.id to opt.id)
-                            }
-                            .semantics { contentDescription = "Answer: ${opt.label}" },
+                    ContentCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accent = if (selected) MaterialTheme.colorScheme.primary else null,
+                        onClick = {
+                            if (!submitted) answers = answers + (q.id to opt.id)
+                        },
                     ) {
                         Column(modifier = Modifier.padding(CognosSpacing.md)) {
                             Text(
@@ -224,12 +222,9 @@ private fun ChoiceRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced
         animationSpec = if (reduced) SeamlessMotion.glass<Float>() else SeamlessMotion.bubblePop<Float>(),
         label = "choicePop",
     )
-    GlassSurface(
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clickable { onChoice(opt) }
-            .semantics { contentDescription = "Choose: ${opt.label}" },
+    ContentCard(
+        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
+        onClick = { onChoice(opt) },
     ) {
         Column(modifier = Modifier.padding(CognosSpacing.md)) {
             Text(opt.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -242,23 +237,22 @@ private fun ChoiceRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced
 
 @Composable
 private fun FileRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable { onChoice(opt) }
-            .semantics { contentDescription = "Open file: ${opt.label}" }
-            .padding(vertical = CognosSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+    ContentCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { onChoice(opt) },
     ) {
-        Icon(Icons.Outlined.AttachFile, contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Column(modifier = Modifier.weight(1f).padding(horizontal = CognosSpacing.sm)) {
-            Text(opt.label, style = MaterialTheme.typography.bodyMedium)
-            opt.preview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AttachFile, contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Column(modifier = Modifier.weight(1f).padding(horizontal = CognosSpacing.sm)) {
+                Text(opt.label, style = MaterialTheme.typography.bodyMedium)
+                opt.preview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
             }
+            Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -267,19 +261,18 @@ private fun ImageRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced:
     // Real images only: vault attachments or labelled web results. The
     // row never fabricates a picture — it shows the source label and
     // opens the real item on tap.
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable { onChoice(opt) }
-            .semantics { contentDescription = "Image: ${opt.label}" }
-            .padding(vertical = CognosSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+    ContentCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { onChoice(opt) },
     ) {
-        Icon(Icons.Outlined.Image, contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Column(modifier = Modifier.weight(1f).padding(horizontal = CognosSpacing.sm)) {
-            Text(opt.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-            opt.source?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Image, contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Column(modifier = Modifier.weight(1f).padding(horizontal = CognosSpacing.sm)) {
+                Text(opt.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                opt.source?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
