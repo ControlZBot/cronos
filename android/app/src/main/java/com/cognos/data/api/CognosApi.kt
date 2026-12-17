@@ -707,6 +707,15 @@ class CognosApi(
                     ?.get("session_id")?.let { (it as? JsonPrimitive)?.contentOrNull()?.toLongOrNull() }
                 ChatSse.TracePartial(sid)
             }.getOrElse { ChatSse.TracePartial(null) }
+            "agent_status" -> runCatching {
+                val obj = json.parseToJsonElement(data) as? kotlinx.serialization.json.JsonObject
+                val runId = obj?.get("run_id")?.let { (it as? JsonPrimitive)?.contentOrNull() }
+                val status = obj?.get("status")?.let { (it as? JsonPrimitive)?.contentOrNull() }
+                ChatSse.AgentStatus(runId, status)
+            }.getOrElse { ChatSse.AgentStatus(null, null) }
+            "tool_step" -> runCatching {
+                ChatSse.ToolStep(json.decodeFromString(ChatToolStep.serializer(), data))
+            }.getOrElse { ChatSse.ToolStep(ChatToolStep()) }
             "blocks" -> runCatching {
                 ChatSse.Blocks(json.decodeFromString(BlocksEvent.serializer(), data).blocks)
             }.getOrElse { ChatSse.Blocks(emptyList()) }
