@@ -1174,7 +1174,8 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			Complete: complete,
 		})
 		lastStepCount := 0
-		ticker := time.NewTicker(250 * time.Millisecond)
+		lastStatus := ""
+		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
 		for {
 			select {
@@ -1208,7 +1209,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				goto agentChatFinished
 			case <-ticker.C:
 				snap := run.Snapshot()
-				send("agent_status", map[string]any{"run_id": run.ID, "status": snap["status"]})
+				status, _ := snap["status"].(string)
+				if status != lastStatus {
+					send("agent_status", map[string]any{"run_id": run.ID, "status": status})
+					lastStatus = status
+				}
 				if steps, ok := snap["steps"].([]agent.Step); ok && len(steps) > lastStepCount {
 					for _, step := range steps[lastStepCount:] {
 						send("tool_step", step)
