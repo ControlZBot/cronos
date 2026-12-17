@@ -478,13 +478,12 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 	ctx = withTrust(ctx, e.trustContextFor())
 	sys := agentSystem
 	if e.Tools != nil {
-		catalog := e.Tools.promptCatalog()
-		if r.AllowedTools != nil {
-			catalog = e.Tools.promptCatalogScoped(r.AllowedTools)
-		}
-		intro := "You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools:\n" +
+		// Discover a compact tool set for every run. The complete registry
+		// stays out of the model context; tool_search can expand it on demand.
+		catalog := e.Tools.promptCatalogFor(r.Goal, 16, r.AllowedTools)
+		intro := "You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools discovered for this goal:\n" +
 			catalog +
-			"When the goal is fully verified, respond with exactly: {\"name\":\"__done__\",\"args\":{}}\nIf a tool failed, adapt: read the error, fix your approach, retry once with a correction. Never invent tool output. You may use forge_tool to create a new permanent tool when repeated shell/python hacks would be cleaner as a reusable tool."
+			"Use tool_search with a concise query whenever a needed capability is not listed. Linux is a first-class execution environment: use linux_exec or linux_session whenever a real shell, package, filesystem, build, or system workflow is useful. When the goal is fully verified, respond with exactly: {\"name\":\"__done__\",\"args\":{}}\nIf a tool failed, adapt: read the error, fix your approach, retry once with a correction. Never invent tool output. You may use forge_tool to create a new permanent tool when repeated shell/python hacks would be cleaner as a reusable tool."
 		if r.Role != "" {
 			intro = subagentIntro(r.Role, r.Depth) + "\n\n" + intro
 		}
