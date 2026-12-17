@@ -8,6 +8,7 @@ on:
       - "SEND-TO-AI-cronos-4.2.0-source.zip"
       - "cognos-4.2.0-source.zip"
       - "cognos-4.2.0-source.zip (1)"
+      - "cronos-full-step9.zip"
       - "android/**"
   workflow_dispatch:
 
@@ -28,13 +29,14 @@ jobs:
           fetch-depth: 0
 
       - name: Verify source archive
-        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != ''
+        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != '' || hashFiles('cronos-full-step9.zip') != ''
         shell: bash
         run: |
           set -euo pipefail
           ARCHIVE='SEND-TO-AI-cronos-4.2.0-source.zip'
           if [ ! -f "$ARCHIVE" ]; then ARCHIVE='cognos-4.2.0-source.zip'; fi
           if [ ! -f "$ARCHIVE" ]; then ARCHIVE='cognos-4.2.0-source.zip (1)'; fi
+          if [ ! -f "$ARCHIVE" ]; then ARCHIVE='cronos-full-step9.zip'; fi
           test -s "$ARCHIVE"
           unzip -tq "$ARCHIVE"
 
@@ -57,10 +59,11 @@ jobs:
             --exclude='SEND-TO-AI-cronos-4.2.0-source.zip' \
             --exclude='cognos-4.2.0-source.zip' \
             --exclude='cognos-4.2.0-source.zip (1)' \
+            --exclude='cronos-full-step9.zip' \
             --exclude='.github/workflows/' \
             /tmp/cognos-source/ ./
 
-          rm -f 'SEND-TO-AI-cronos-4.2.0-source.zip' 'cognos-4.2.0-source.zip' 'cognos-4.2.0-source.zip (1)'
+          rm -f 'SEND-TO-AI-cronos-4.2.0-source.zip' 'cognos-4.2.0-source.zip' 'cognos-4.2.0-source.zip (1)' 'cronos-full-step9.zip'
           chmod +x android/gradlew
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
