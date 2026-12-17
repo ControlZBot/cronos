@@ -4,9 +4,12 @@
 > earlier work) can continue the remake without redesigning anything. Update the "Step log" and the
 > checklist at the end of every step. Ship the **full source zip** after every step.
 
-Status at time of writing: **Steps 0–9 done. Next: Step 10.** Nothing below has been compiled yet
-(no JVM was available in the authoring sandbox). **The first CI/Android Studio build is the first real
-compile — fix compile errors from steps 1–4 first (see §9 "Unverified assumptions").**
+Status at time of writing: **Steps 0–9 done. Step 10 implementation is in progress.**
+The first CI build exposed that the broad `data/` ignore rule had omitted the Android data layer from
+the source import. The rule is now scoped to the repository-root runtime data directory, and the missing
+Android source has been restored from the original Step 9 archive. `:app:assembleDebug` passed on the
+recovered source at commit `870f231`; the full Step 10 gates (`:app:lintDebug`,
+`:app:testDebugUnitTest`, `:app:assembleDebug`) are still being verified on the latest UI changes.
 
 ---------------------------------------------------------------------------------------------------
 ## 0. Rules for the next AI (non-negotiable)
@@ -321,6 +324,32 @@ Shell: Settings added to `edgeToEdge`; `ShellBack` provided.
 * **Remaining red (intentional):** legacy orb theme, heart reaction + recording indicator in `ChatScreen` (step 10 reviews), `RedContainer` error tint.
 * **Not done:** no real backdrop blur in the overlay (platform limit); widget has no dynamic content (by design); splash icon is the adaptive launcher icon.
 
+### Step 10 — Chat deep polish (implementation in progress)
+* **Chat layout & structure:** `ChatScreen.kt` reduced from the oversized single screen to orchestration;
+  message grouping/bubbles/reactions/streaming/empty state moved into `ChatBubbles.kt`, tray/task/file flows
+  into `ChatTray.kt`, and the reusable glass capsule frame into `ChatComposer.kt`. Existing ViewModel/API
+  behaviour is retained.
+* **Message UX:** long-press opens the shared glass action panel with reactions, Copy, Regenerate (assistant
+  messages only), and Select text. Select text enters a `SelectionContainer` with a Done selecting action.
+  Long-press uses haptic feedback. Find-in-chat filters the loaded conversation and displays a no-results
+  state; opening search temporarily replaces the Eco/Sections quick controls so the field fits phone widths.
+* **Answer rendering:** `ChatBlocks.kt` uses solid `ContentCard` surfaces for the existing choices, files,
+  images, actions, questionnaire, and error block types. `Markdown.kt` adds code-language headers and a
+  one-tap code-copy action, plus pipe-table parsing/rendering in a horizontally scrollable content card.
+  Unknown server block types retain the existing safe fallback.
+* **Attachments & form factor:** `PendingAttachment` adds an optional local path (no API change); selected
+  image attachments show a downsampled local thumbnail loaded off the main thread, with a file-chip fallback
+  if decoding is unavailable. At smallest-width ≥600dp, `AppShell` shows Chats at 360dp on the left and the
+  active conversation on the right, with list selection updating the shared chat ViewModel.
+* **Design acceptance so far:** no legacy `GlassSurface` calls remain in the chat screen/bubble/tray/block
+  renderers. Chat content is solid graphite/blue; glass remains reserved for chrome and the long-press panel.
+* **Build status:** `:app:assembleDebug` passed after restoring the omitted Android data-layer files. The
+  stricter lint/unit-test/assemble run for the table renderer is pending; do not treat Step 10 as fully
+  validated until that run completes.
+* **Not done / deliberately unchanged:** no chat rename/delete UI (the Go API has no routes); find-in-chat
+  searches the currently loaded conversation messages only; image previews are for local attachments selected
+  in this client. No on-device visual/accessibility pass has been performed yet.
+
 ---------------------------------------------------------------------------------------------------
 ## 7. Remaining steps (do in order; check off here when done)
 
@@ -373,18 +402,17 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 * **Acceptance:** no red brand colour left except recording/destructive/badge; assist overlay uses glass-style panel
   (translucent dark + hairline) consistent with the app.
 
-### [ ] Step 10 — Chat deep polish
-* **Files:** `ui/chat/ChatScreen.kt (1500+)`, `ChatBlocks.kt (286)`, `Markdown.kt (222)`.
-* **Do:** restyle answer **blocks** (choices, tables, code, files, tasks) as content cards in blue/grey; code blocks
-  mono with copy button; **long-press message menu** (Copy, Regenerate, React, Select text) as a small glass popup;
-  empty-state suggestion chips; orb (blue) beside the title or in empty state; typing/"Thinking…" indicator as three
-  dots bubble; day separators styled; scroll-to-latest chip (exists); **find-in-chat**; haptics; attachments preview
-  chips; image attachments thumbnails.
-* **Tablet/foldable:** at `rememberExpandedWindow()` (≥600dp) show **list-detail**: Chats list left (360dp), conversation
-  right, no sheet-style nav between them.
+### [~] Step 10 — Chat deep polish (implementation present; full gates pending)
+* **Files:** `ui/chat/ChatScreen.kt`, `ChatBubbles.kt`, `ChatComposer.kt`, `ChatTray.kt`,
+  `ChatBlocks.kt`, `Markdown.kt`, `ChatViewModel.kt`; `ui/shell/AppShell.kt`.
+* **Implemented:** content cards for existing structured answer blocks; Markdown code labels/copy and pipe tables;
+  compact glass long-press actions (Copy, Regenerate, React, Select text); in-chat search; haptics; selectable
+  message text; attachment chips with local image thumbnails; 600dp list-detail layout with a 360dp Chats pane.
+* **Preserved:** streaming/typing indicator, orb, empty-state suggestions, day separators, scroll-to-latest,
+  existing task composer and server action behaviour. No new chat rename/delete API or UI.
+* **Acceptance:** no legacy `GlassSurface` in the chat renderers and source split into
+  `ChatScreen/ChatComposer/ChatBubbles/ChatTray`; final CI gates and device checks remain.
 * **Only if the Go side is extended:** chat rename/delete (needs new `PATCH/DELETE /api/v1/sessions/{id}`); otherwise don't add UI.
-* **Acceptance:** no `GlassSurface` left in chat; 1500-line file split into `ChatScreen/ChatComposer/ChatBubbles/ChatTray` files
-  without behaviour change.
 
 ### [ ] Step 11 — Cleanup, QA, release
 * Delete dead code: `GlassTab/GlassTabBar`, old shell morph remnants (`CoachMarks`, unused imports), legacy
@@ -447,3 +475,6 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 
 18. **Step 9 assumptions:** `<monochrome>` in adaptive icon needs AGP ≥ 8.0 (OK); `R.drawable.ic_stat_cronos` resolved from `com.cognos` package; `isAllCaps`/`stateListAnimator` on platform `Button`;
     `OutlinedTextFieldDefaults.colors(focusedBorderColor, unfocusedBorderColor, cursorColor)` (material3 1.4); `Modifier.border(Dp, Brush, Shape)`; `SmoothShape` accepted by `border`; widget `android:minHeight` on TextView.
+19. **Step 10 assumptions to verify:** the Markdown table renderer handles pipe tables with a header/separator row; local
+    image previews depend on the temporary attachment file still existing; client-side find-in-chat only filters messages
+    currently loaded in the thread; the expanded two-pane threshold uses `smallestScreenWidthDp >= 600`.
