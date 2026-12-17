@@ -1056,10 +1056,35 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 					userMsg.Parts = parts
 				}
 				attemptStart := time.Now()
-				text, callUsage, callErr := infer.ChatOnce(ctx, p, model, []infer.Message{
+				messages := []infer.Message{
 					{Role: "system", Content: agentSystemPrompt},
 					userMsg,
-				})
+				}
+				// Prefer provider-native function calling with only the tools
+				// discovered for this turn. If unsupported, fall back to the
+				// existing JSON tool-call protocol used by local models.
+				var definitions []infer.ToolDef
+				if s.Agent != nil && s.Agent.Tools != nil {
+					for _, ti := range s.Agent.Tools.DiscoverTools(prompt, 24) {
+						if len(ti.Schema) == 0 {
+							continue
+						}
+						definitions = append(definitions, infer.ToolDef{
+							Type: "function", Name: ti.Name, Description: ti.Description,
+							Parameters: json.RawMessage(ti.Schema),
+						})
+					}
+				}
+				text, calls, callUsage, callErr := infer.ChatWithToolsOnce(ctx, p, model, messages, definitions)
+				if callErr == nil && len(calls) > 0 {
+					call := calls[0]
+					b, _ := json.Marshal(map[string]any{"name": call.Name, "args": call.Arguments})
+					text = string(b)
+				} else if callErr != nil {
+					// Provider rejected native tools or does not implement the
+					// compatible schema: retry once without tool definitions.
+					text, callUsage, callErr = infer.ChatOnce(ctx, p, model, messages)
+				}
 				if callErr != nil {
 					lastErr = callErr
 					s.Router.RecordOutcome(p, time.Since(attemptStart), nil, callErr)
