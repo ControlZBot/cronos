@@ -43,6 +43,14 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify Android APK signature
+        working-directory: android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
       - name: Upload Step 11 Android debug APK
         uses: actions/upload-artifact@v4
         with:
