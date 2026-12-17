@@ -293,6 +293,7 @@ var builtinContracts = map[string]ToolContract{
 	"python_exec":          {Name: "python_exec", Risk: RiskWorkspace, Scope: "tool:python_exec", Source: "builtin"},
 	"http_fetch":           {Name: "http_fetch", Risk: RiskRead, Source: "builtin"},
 	"web_search":           {Name: "web_search", Risk: RiskRead, Source: "builtin"},
+	"tool_search":          {Name: "tool_search", Risk: RiskRead, Source: "builtin"},
 	"memory_search":        {Name: "memory_search", Risk: RiskRead, Source: "builtin"},
 	"file_recall":          {Name: "file_recall", Risk: RiskRead, Source: "builtin"},
 	"conversation_recall":  {Name: "conversation_recall", Risk: RiskRead, Source: "builtin"},
