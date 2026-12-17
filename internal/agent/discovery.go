@@ -101,7 +101,13 @@ func (t *Tools) DiscoverTools(query string, limit int) []ToolInfo {
 // is an isolation boundary for subagents and is never widened by discovery.
 func (t *Tools) promptCatalogFor(query string, limit int, allowed map[string]bool) string {
 	var b strings.Builder
-	for _, ti := range t.DiscoverTools(query, limit) {
+	discovered := t.DiscoverTools(query, limit)
+	// A non-nil allowed set belongs to a delegated child. Preserve its exact
+	// grant set even when a permitted tool is not among the top-level hits.
+	if allowed != nil {
+		discovered = t.ListTools()
+	}
+	for _, ti := range discovered {
 		if allowed != nil && !allowed[ti.Name] {
 			continue
 		}
