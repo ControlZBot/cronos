@@ -27,6 +27,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -710,6 +711,8 @@ private fun Bubble(
     val isUser = message.role == "user"
     val isSystem = message.role == "system"
     var menuOpen by remember(message.id) { mutableStateOf(false) }
+    var selectionMode by remember(message.id) { mutableStateOf(false) }
+    val bubbleHaptics = LocalHapticFeedback.current
 
     // Apple-tuned pop: ζ≈0.65 spring on scale+alpha, origin at the tail.
     val pop = remember(message.id) { androidx.compose.animation.core.Animatable(if (reducedMotion) 1f else 0f) }
@@ -769,9 +772,14 @@ private fun Bubble(
                             scaleY = scale
                             transformOrigin = if (isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)
                         }
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = { menuOpen = true },
+                        .then(
+                            if (selectionMode) Modifier else Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    bubbleHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuOpen = true
+                                },
+                            )
                         )
                         .semantics {
                             contentDescription = (if (isUser) "You" else if (isSystem) "Note" else "Cognos") +
@@ -783,7 +791,19 @@ private fun Bubble(
                             .background(bg, shape)
                             .padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.md),
                     ) {
-                        BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                        if (selectionMode) {
+                            SelectionContainer {
+                                BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                            }
+                            Text(
+                                "Done selecting",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { selectionMode = false }.padding(top = CognosSpacing.xs),
+                            )
+                        } else {
+                            BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                        }
                         if (lastOfGroup && !message.streaming) {
                             message.createdAt?.let { whenTxt ->
                                 Text(
@@ -859,6 +879,13 @@ private fun Bubble(
                             leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Select text") },
+                        onClick = {
+                            menuOpen = false
+                            selectionMode = true
+                        },
+                    )
                 }
             }
         }
