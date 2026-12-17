@@ -294,6 +294,7 @@ var builtinContracts = map[string]ToolContract{
 	"http_fetch":           {Name: "http_fetch", Risk: RiskRead, Source: "builtin"},
 	"web_search":           {Name: "web_search", Risk: RiskRead, Source: "builtin"},
 	"tool_search":          {Name: "tool_search", Risk: RiskRead, Source: "builtin"},
+	"image_understand":     {Name: "image_understand", Risk: RiskRead, Source: "builtin"},
 	"memory_search":        {Name: "memory_search", Risk: RiskRead, Source: "builtin"},
 	"file_recall":          {Name: "file_recall", Risk: RiskRead, Source: "builtin"},
 	"conversation_recall":  {Name: "conversation_recall", Risk: RiskRead, Source: "builtin"},
