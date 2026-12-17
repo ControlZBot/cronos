@@ -28,6 +28,42 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Restore Android data-layer source omitted by broad ignore rule
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/cronos-full-step9.zip"
+          # The import commit remains in history, including the original source bundle.
+          git show 1658dae2fd23419a75fad6cea12ca18f42f96757:cronos-full-step9.zip > "$ARCHIVE"
+          test -s "$ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step9-recovery"
+          unzip -oq "$ARCHIVE" -d "$RUNNER_TEMP/step9-recovery"
+
+          SOURCE_ROOT="$RUNNER_TEMP/step9-recovery"
+          if [ ! -f "$SOURCE_ROOT/android/gradlew" ]; then
+            WRAPPER="$(find "$SOURCE_ROOT" -type f -path '*/android/gradlew' -print -quit)"
+            test -n "$WRAPPER"
+            SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          fi
+          DATA_ROOT="$SOURCE_ROOT/android/app/src/main/java/com/cognos/data"
+          if [ ! -d "$DATA_ROOT" ]; then
+            echo "Android data-layer directory was not present at the expected location."
+            find "$SOURCE_ROOT/android/app/src/main/java/com/cognos" -maxdepth 3 -type d -print
+            exit 1
+          fi
+
+          mkdir -p android/app/src/main/java/com/cognos/data
+          rsync -a --ignore-existing "$DATA_ROOT/" android/app/src/main/java/com/cognos/data/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A android/app/src/main/java/com/cognos/data
+          if ! git diff --cached --quiet; then
+            git commit -m "Restore Android data-layer source omitted by ignore rule"
+            git push origin HEAD:main
+          else
+            echo "Android data-layer source is already restored."
+          fi
+
       - name: Verify source archive
         if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != '' || hashFiles('cronos-full-step9.zip') != ''
         shell: bash
@@ -121,5 +157,42 @@ jobs:
         with:
           name: cognos-4.2.0-android-debug-apk
           path: dist-apk/*
+          if-no-files-found: error
+          retention-days: 30
+
+  package-source:
+    runs-on: ubuntu-latest
+    needs: import-and-build
+    if: always()
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Package complete Step 10 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-source
+          zip -qr dist-source/cronos-full-step10.zip . \
+            -x '.git/*' '.git/**' \
+               'cognos-4.2.0/*' 'cognos-4.2.0/**' \
+               'tmp/*' 'tmp/**' \
+               'dist-apk/*' 'dist-apk/**' 'dist-source/*' 'dist-source/**' \
+               'android/.gradle/*' 'android/.gradle/**' \
+               'android/app/build/*' 'android/app/build/**' \
+               '**/.gradle/*' '**/.gradle/**' '**/build/*' '**/build/**' \
+               '.polydev/backups/*' '.polydev/backups/**' '**/.polydev/backups/*' '**/.polydev/backups/**' \
+               'sheet*.jpg'
+          unzip -tq dist-source/cronos-full-step10.zip
+          ls -lh dist-source/cronos-full-step10.zip
+
+      - name: Upload full source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-full-step10-source
+          path: dist-source/cronos-full-step10.zip
           if-no-files-found: error
           retention-days: 30
