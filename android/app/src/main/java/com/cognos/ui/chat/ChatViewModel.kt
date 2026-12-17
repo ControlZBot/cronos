@@ -403,6 +403,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 _state.update { it.copy(sessionId = sid) }
                             }
                         }
+                        // Tool activity is included in the final trace; these
+                        // lifecycle events are non-terminal and must not be
+                        // interpreted as stream failures by the chat composer.
+                        is ChatSse.AgentStatus -> Unit
+                        is ChatSse.ToolStep -> Unit
                         is ChatSse.Blocks -> {
                             _state.update { s ->
                                 s.copy(messages = s.messages.map { m ->
