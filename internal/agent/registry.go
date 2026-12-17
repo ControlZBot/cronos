@@ -180,7 +180,17 @@ func parseLegacyParams(s string) json.RawMessage {
 		prop := map[string]any{"type": "string"}
 		switch {
 		case strings.HasPrefix(v, "\""):
-			prop = map[string]any{"type": "string"}
+			// Legacy manifests use both example values ("hello") and
+			// explicit type hints ("string", "integer", "boolean").
+			var hint string
+			if json.Unmarshal(raw[k], &hint) == nil {
+				switch strings.ToLower(hint) {
+				case "string", "integer", "number", "boolean":
+					prop = map[string]any{"type": strings.ToLower(hint)}
+				default:
+					prop = map[string]any{"type": "string"}
+				}
+			}
 		case strings.HasPrefix(v, "["):
 			prop = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 		case strings.HasPrefix(v, "{"):
