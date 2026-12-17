@@ -50,6 +50,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -97,6 +100,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,11 +114,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -143,7 +149,9 @@ import com.cognos.ui.theme.SeamlessMotion
 import com.cognos.ui.theme.SmoothShape
 import com.cognos.ui.theme.moteSeed
 import com.cognos.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
@@ -461,14 +469,16 @@ fun ChatScreen(
 
             if (state.pendingAttachments.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.xs),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(CognosSpacing.sm),
                 ) {
                     state.pendingAttachments.forEach { att ->
-                        AssistChip(
-                            onClick = { vm.removeAttachment(att.id) },
-                            label = { Text("📎 ${att.name} ✕") },
-                            modifier = Modifier.semantics { contentDescription = "Remove attachment ${att.name}" },
+                        AttachmentPreviewChip(
+                            attachment = att,
+                            onRemove = { vm.removeAttachment(att.id) },
                         )
                     }
                 }
@@ -1350,6 +1360,68 @@ private fun EcoMiniChip(mode: String, ecoState: String?, onClick: () -> Unit) {
 }
 
 @Composable
+private fun AttachmentPreviewChip(
+    attachment: PendingAttachment,
+    onRemove: () -> Unit,
+) {
+    val isImage = remember(attachment.name) {
+        attachment.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+    }
+    val preview by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = attachment.localPath,
+        key2 = isImage,
+    ) {
+        val path = attachment.localPath
+        value = if (isImage && !path.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                    android.graphics.BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+                }.getOrNull()
+            }
+        } else null
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
+            .semantics { contentDescription = "Attachment ${attachment.name}" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (preview != null) {
+            Image(
+                bitmap = preview!!,
+                contentDescription = "Image preview: ${attachment.name}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Icon(
+                Icons.Outlined.AttachFile,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 10.dp).size(20.dp),
+            )
+        }
+        Text(
+            attachment.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 132.dp),
+        )
+        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Outlined.Close, contentDescription = "Remove ${attachment.name}")
+        }
+    }
+}
+
+@Composable
 private fun RecordIndicator(seconds: Int, amplitude: Float) {
     val mm = seconds / 60
     val ss = seconds % 60
@@ -1663,7 +1735,14 @@ private fun stopRecording(
 
 private fun copyUriToTemp(context: Context, uri: android.net.Uri): File? {
     return try {
-        val name = "attach-" + System.currentTimeMillis()
+        val extension = when (context.contentResolver.getType(uri)?.lowercase()) {
+            "image/jpeg", "image/jpg" -> ".jpg"
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            "image/heic", "image/heif" -> ".heic"
+            else -> ""
+        }
+        val name = "attach-" + System.currentTimeMillis() + extension
         val file = File(context.cacheDir, name)
         context.contentResolver.openInputStream(uri)?.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
