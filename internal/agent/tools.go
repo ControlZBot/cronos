@@ -198,6 +198,21 @@ func (t *Tools) runUngated(ctx context.Context, name string, args map[string]any
 		return t.httpFetch(ctx, str("url"))
 	case "web_search":
 		return t.webSearch(ctx, str("query"))
+	case "tool_search":
+		query := strings.TrimSpace(str("query"))
+		limit := int(num("limit", 12))
+		if limit < 1 || limit > 30 {
+			limit = 12
+		}
+		matches := t.DiscoverTools(query, limit)
+		var b strings.Builder
+		for _, ti := range matches {
+			fmt.Fprintf(&b, "- %s [%s] %s — %s\n", ti.Name, ti.Risk, ti.Parameters, ti.Description)
+		}
+		if b.Len() == 0 {
+			return Result{Output: "(no matching tools; try broader keywords)"}, nil
+		}
+		return Result{Output: b.String()}, nil
 	case "memory_search":
 		q := str("query")
 		lim := int(num("limit", 6))
@@ -627,6 +642,7 @@ func (t *Tools) ListTools() []ToolInfo {
 		{Name: "python_exec", Description: "run python3 code", Source: "builtin", Parameters: `{"code":"string"}`},
 		{Name: "http_fetch", Description: "fetch a public URL as text (SSRF-guarded)", Source: "builtin", Parameters: `{"url":"string"}`},
 		{Name: "web_search", Description: "web search via configured endpoint", Source: "builtin", Parameters: `{"query":"string"}`},
+		{Name: "tool_search", Description: "search the full native, Linux, custom, MCP and skill tool registry; returns matching tools and their argument contracts", Source: "builtin", Parameters: `{"query":"string","limit?":12}`},
 		{Name: "memory_search", Description: "search the memory vault", Source: "builtin", Parameters: `{"query":"string","limit?":6}`},
 		{Name: "file_recall", Description: "find past files/conversations matching a query (grouped candidates with previews; ask the user to pick when ambiguous)", Source: "builtin", Parameters: `{"query":"string","limit?":9}`},
 		{Name: "graph_list", Description: "list active facts", Source: "builtin", Parameters: `{"subject?":"string","predicate?":"string"}`},
