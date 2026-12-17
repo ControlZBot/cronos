@@ -1089,6 +1089,22 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		// provider-specific completion callback so the user's selected model
 		// and privacy-aware provider order are preserved.
 		goal := "Respond to the user's latest message as a conversational assistant. Use tools when they materially help; do not perform unnecessary actions.\n\n[Conversation system context]\n" + sysText + "\n\n[Current user turn and retrieved context]\n" + userText
+		if len(req.AttachmentIDs) > 0 {
+			var attachmentContext strings.Builder
+			attachmentContext.WriteString("\n\n[Attachments available to tools]\n")
+			for _, id := range req.AttachmentIDs {
+				att, aerr := s.DB.GetAttachment(id)
+				if aerr != nil {
+					continue
+				}
+				if att.Kind == "image" {
+					fmt.Fprintf(&attachmentContext, "- image attachment_id=%d filename=%s; use image_understand for visual analysis.\n", id, att.Filename)
+				} else if att.ExtractedText != "" {
+					fmt.Fprintf(&attachmentContext, "- attachment %s extracted text:\n%s\n", att.Filename, truncateStr(att.ExtractedText, 8000))
+				}
+			}
+			goal += attachmentContext.String()
+		}
 		var completionMu sync.Mutex
 		complete := func(ctx context.Context, prompt string) (string, error) {
 			var lastErr error
@@ -1098,12 +1114,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				if p.Kind == "cloud" {
 					payload, _ = memory.Redact(payload)
 				}
+				// Images are intentionally not forced into the primary model.
+				// The agent can call image_understand, which routes them to a
+				// vision-capable provider independently of this text model.
 				userMsg := infer.Message{Role: "user", Content: payload}
-				if len(req.AttachmentIDs) > 0 {
-					parts := []map[string]any{{"type": "text", "text": payload}}
-					parts = append(parts, s.attachmentParts(req.AttachmentIDs)...)
-					userMsg.Parts = parts
-				}
 				attemptStart := time.Now()
 				messages := []infer.Message{
 					{Role: "system", Content: agentSystemPrompt},
