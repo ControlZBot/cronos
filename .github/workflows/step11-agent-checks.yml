@@ -25,5 +25,5 @@ jobs:
         run: |
           npm --prefix web ci || npm --prefix web install
           npm --prefix web run build
-      - name: Run Go tests
+      - name: Run Go tests (agent and API integration)
         run: go test -tags sqlite_fts5 -count=1 ./...
