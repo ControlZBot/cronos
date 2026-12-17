@@ -170,3 +170,38 @@ func TestChatOnceStub(t *testing.T) {
 		t.Fatalf("probe: %v %v", models, err)
 	}
 }
+
+func TestChatRequestUsesStandardNestedFunctionToolShape(t *testing.T) {
+	payload, err := json.Marshal(ChatRequest{
+		Model: "test-model",
+		Messages: []Message{{Role: "user", Content: "inspect this image"}},
+		Tools: []ToolDef{{
+			Type: "function",
+			Function: ToolFunction{
+				Name: "image_understand",
+				Description: "analyze an image",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"attachment_id":{"type":"integer"}},"required":["attachment_id"]}`),
+			},
+		}},
+		ToolChoice: "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	tools, ok := decoded["tools"].([]any)
+	if !ok || len(tools) != 1 {
+		t.Fatalf("tools payload missing: %s", payload)
+	}
+	tool, _ := tools[0].(map[string]any)
+	fn, ok := tool["function"].(map[string]any)
+	if !ok || fn["name"] != "image_understand" {
+		t.Fatalf("expected nested function descriptor, got %s", payload)
+	}
+	if _, legacy := tool["name"]; legacy {
+		t.Fatalf("legacy flattened function fields should not be emitted: %s", payload)
+	}
+}
