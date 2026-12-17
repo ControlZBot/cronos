@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"testing"
+	"context"
+	"time"
 )
 
 func TestDiscoverToolsKeepsCoreAndRanksRelevantCapabilities(t *testing.T) {
@@ -46,5 +48,33 @@ func TestPromptCatalogForDoesNotWidenSubagentScope(t *testing.T) {
 		if strings.Contains(catalog, forbidden) {
 			t.Fatalf("discovery widened subagent scope with %q: %s", forbidden, catalog)
 		}
+	}
+}
+
+func TestTopLevelRunAlwaysPerformsRegistryDiscovery(t *testing.T) {
+	tools := &Tools{}
+	engine := &Engine{
+		Tools: tools,
+		Complete: func(context.Context, string) (string, error) {
+			return `{"name":"__done__","args":{"summary":"Hello."}}`, nil
+		},
+		MaxSteps: 1,
+	}
+	run := engine.StartOpts("hello", "chat", StartOptions{Complete: func(context.Context, string) (string, error) {
+		return `{"name":"__done__","args":{"summary":"Hello."}}`, nil
+	}})
+	select {
+	case <-run.Done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("agent run did not finish")
+	}
+	if run.Status != "done" {
+		t.Fatalf("run status = %q", run.Status)
+	}
+	if len(run.Steps) == 0 || run.Steps[0].Tool != "tool_search" || !run.Steps[0].Success {
+		t.Fatalf("first run step was not successful registry discovery: %#v", run.Steps)
+	}
+	if run.Summary != "Hello." {
+		t.Fatalf("run summary = %q", run.Summary)
 	}
 }
