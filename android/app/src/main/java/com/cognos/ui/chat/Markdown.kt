@@ -309,10 +309,10 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier) {
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             MarkdownTableRow(block.headers, columnCount, header = true)
-                            block.rows.forEachIndexed { index, cells ->
+                            block.rows.forEach { cells ->
                                 Box(
                                     Modifier
-                                        .width(144.dp * columnCount)
+                                        .width(144.dp * columnCount.toFloat())
                                         .height(0.5.dp)
                                         .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                                 )
