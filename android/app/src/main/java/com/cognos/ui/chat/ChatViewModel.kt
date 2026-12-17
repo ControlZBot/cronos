@@ -34,7 +34,7 @@ data class ChatUiMessage(
     val blocks: List<com.cognos.data.api.AnswerBlock> = emptyList(),
 )
 
-data class PendingAttachment(val id: Long, val name: String)
+data class PendingAttachment(val id: Long, val name: String, val localPath: String? = null)
 
 data class ChatUiState(
     val messages: List<ChatUiMessage> = emptyList(),
@@ -324,7 +324,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { graph.api.uploadAttachment(file) }
                 .onSuccess { att ->
-                    _state.update { it.copy(pendingAttachments = it.pendingAttachments + PendingAttachment(att.id, att.name ?: file.name)) }
+                    _state.update { it.copy(pendingAttachments = it.pendingAttachments + PendingAttachment(att.id, att.name ?: file.name, file.absolutePath)) }
                 }
                 .onFailure { e -> _state.update { it.copy(error = "Upload failed: ${e.message}") } }
         }
