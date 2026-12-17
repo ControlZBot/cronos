@@ -1,6 +1,7 @@
 package com.cognos.ui.chat
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.cognos.data.api.AnswerBlock
 import com.cognos.data.api.BlockOption
 import com.cognos.ui.theme.CognosSpacing
-import com.cognos.ui.theme.GlassSurface
 import com.cognos.ui.theme.SeamlessMotion
-import com.cognos.ui.theme.SmoothShape
 import com.cognos.ui.theme.rememberReducedMotion
 
 /**
@@ -100,7 +100,11 @@ fun AnswerBlocks(
                     )
                 }
                 "error" -> {
-                    GlassSurface(shape = SmoothShape(16f)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
                         Row(
                             modifier = Modifier.padding(CognosSpacing.md),
                             verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +147,11 @@ private fun QuestionnaireCard(
 ) {
     var answers by remember(block.decision_id, block.questions.size) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var submitted by remember(block.decision_id) { mutableStateOf(false) }
-    GlassSurface(shape = RoundedCornerShape(18.dp)) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(
             modifier = Modifier.padding(CognosSpacing.md).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CognosSpacing.xs),
@@ -155,8 +163,10 @@ private fun QuestionnaireCard(
                 Text(q.prompt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 q.options.forEach { opt ->
                     val selected = answers[q.id] == opt.id
-                    GlassSurface(
+                    Surface(
                         shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                             .clickable(enabled = !submitted) {
                                 answers = answers + (q.id to opt.id)
@@ -224,8 +234,10 @@ private fun ChoiceRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced
         animationSpec = if (reduced) SeamlessMotion.glass<Float>() else SeamlessMotion.bubblePop<Float>(),
         label = "choicePop",
     )
-    GlassSurface(
+    Surface(
         shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable { onChoice(opt) }
