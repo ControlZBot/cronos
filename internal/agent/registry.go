@@ -195,6 +195,8 @@ func parseLegacyParams(s string) json.RawMessage {
 			prop = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 		case strings.HasPrefix(v, "{"):
 			prop = map[string]any{"type": "object", "additionalProperties": true}
+		case v == "true" || v == "false":
+			prop = map[string]any{"type": "boolean"}
 		default: // number literal (default value)
 			prop = map[string]any{"type": "number"}
 		}
