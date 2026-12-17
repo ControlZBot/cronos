@@ -2,7 +2,7 @@
 # (QAIRT zips are Qualcomm license-restricted: user-supplied only, never redistributed.)
 
 # Runtime data + secrets
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal
