@@ -418,9 +418,9 @@ fun ChatScreen(
                             "Find in chat",
                             onClick = { chatSearchOpen = true },
                         )
+                        EcoMiniChip(mode = state.ecoMode, ecoState = state.ecoState, onClick = { vm.cycleEco() })
+                        GlassIconButton(Icons.Outlined.GridView, "Sections", onOpenSections)
                     }
-                    EcoMiniChip(mode = state.ecoMode, ecoState = state.ecoState, onClick = { vm.cycleEco() })
-                    GlassIconButton(Icons.Outlined.GridView, "Sections", onOpenSections)
                 }
             },
             modifier = Modifier.align(Alignment.TopCenter),
