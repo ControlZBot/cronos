@@ -25,13 +25,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Go tests (FTS5)
-        run: go test -tags sqlite_fts5 -count=1 ./...
+      # main.go embeds web/dist, so the frontend must exist before Go tests compile.
       - name: Frontend build + types
         run: |
           npm --prefix web ci || npm --prefix web install
           npm --prefix web run build
           npx --prefix web tsc --noEmit -p web/tsconfig.json
+      - name: Go tests (FTS5)
+        run: go test -tags sqlite_fts5 -count=1 ./...
 
   build:
     needs: test
