@@ -1035,84 +1035,104 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		// Try providers in order; fallback only before the first token.
-		for pi, p := range providers {
-			model := s.pickChatModel(p, req.Model)
-			msgs := []infer.Message{}
-			msgs = append(msgs, infer.Message{Role: "system", Content: sysText})
-			payloadUser := userText
-			if p.Kind == "cloud" {
-				var hits map[string]int
-				payloadUser, hits = memory.Redact(userText)
-				for k, c := range hits {
-					if trace.RedactionHits == nil {
-						trace.RedactionHits = map[string]int{}
+		// Normal chat now runs through the autonomous engine. The packed
+		// conversation context remains the source of truth; each run gets a
+		// provider-specific completion callback so the user's selected model
+		// and privacy-aware provider order are preserved.
+		goal := "Respond to the user's latest message as a conversational assistant. Use tools when they materially help; do not perform unnecessary actions.\n\n[Conversation system context]\n" + sysText + "\n\n[Current user turn and retrieved context]\n" + userText
+		var completionMu sync.Mutex
+		complete := func(ctx context.Context, prompt string) (string, error) {
+			var lastErr error
+			for _, p := range providers {
+				model := s.pickChatModel(p, req.Model)
+				payload := prompt
+				if p.Kind == "cloud" {
+					payload, _ = memory.Redact(payload)
+				}
+				userMsg := infer.Message{Role: "user", Content: payload}
+				if len(req.AttachmentIDs) > 0 {
+					parts := []map[string]any{{"type": "text", "text": payload}}
+					parts = append(parts, s.attachmentParts(req.AttachmentIDs)...)
+					userMsg.Parts = parts
+				}
+				attemptStart := time.Now()
+				text, callUsage, callErr := infer.ChatOnce(ctx, p, model, []infer.Message{
+					{Role: "system", Content: agentSystemPrompt},
+					userMsg,
+				})
+				if callErr != nil {
+					lastErr = callErr
+					s.Router.RecordOutcome(p, time.Since(attemptStart), nil, callErr)
+					if strings.Contains(callErr.Error(), "401") || strings.Contains(callErr.Error(), "403") {
+						s.Router.MarkKeyBad(p.ID)
 					}
-					trace.RedactionHits[k] += c
-				}
-			}
-			// Tier 2 multimodal: extracted text rides in the payload text;
-			// image parts ride as OpenAI image_url parts (vision models).
-			userMsg := infer.Message{Role: "user", Content: payloadUser}
-			if len(req.AttachmentIDs) > 0 {
-				parts := []map[string]any{{"type": "text", "text": payloadUser}}
-				parts = append(parts, s.attachmentParts(req.AttachmentIDs)...)
-				userMsg.Parts = parts
-			}
-			msgs = append(msgs, userMsg)
-			attemptStart := time.Now()
-			ch, err := infer.StreamChat(r.Context(), p, model, msgs)
-			if err != nil {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), nil, err)
-				if strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "403") {
-					s.Router.MarkKeyBad(p.ID)
-				}
-				if pi == len(providers)-1 {
-					streamErr = err
-				}
-				continue // pre-token failure ⇒ next provider
-			}
-			gotToken := false
-			attemptTTFT = 0
-			for ev := range ch {
-				if ev.Err != nil {
-					streamErr = ev.Err
-					break // mid-stream failure: surface honestly, do not restart
-				}
-				if ev.Usage != nil {
-					usage = ev.Usage
-				}
-				if ev.Delta != "" {
-					if !gotToken {
-						attemptTTFT = time.Since(attemptStart).Milliseconds()
-					}
-					gotToken = true
-					reply.WriteString(ev.Delta)
-					send("delta", map[string]any{"text": ev.Delta})
-				}
-				if ev.Done {
-					break
-				}
-			}
-			if streamErr != nil && gotToken {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), usage, streamErr)
-				break
-			}
-			if streamErr != nil && !gotToken {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), nil, streamErr)
-				if pi < len(providers)-1 {
-					streamErr = nil // fall through to next provider
 					continue
 				}
-			} else if streamErr == nil {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), usage, nil)
+				s.Router.RecordOutcome(p, time.Since(attemptStart), callUsage, nil)
+				completionMu.Lock()
+				usedProvider, usedModel, usage = p, model, callUsage
+				completionMu.Unlock()
+				return text, nil
 			}
-			usedProvider, usedModel = p, model
-			break
+			if lastErr == nil {
+				lastErr = fmt.Errorf("no provider available for autonomous chat")
+			}
+			return "", lastErr
 		}
-	}
-
-	latency := time.Since(start).Milliseconds()
+		run := s.Agent.StartOpts(goal, "chat", agent.StartOptions{
+			TokenBudget: effBudget,
+			MaxSteps: 16,
+			Timeout: 10 * time.Minute,
+			Complete: complete,
+		})
+		lastStepCount := 0
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				run.Cancel()
+				return
+			case <-run.Done:
+				snap := run.Snapshot()
+				if steps, ok := snap["steps"].([]agent.Step); ok {
+					for _, step := range steps[lastStepCount:] {
+						send("tool_step", step)
+					}
+					trace.Tools = make([]string, 0, len(steps))
+					for _, step := range steps {
+						if step.Tool != "" && !strings.HasPrefix(step.Tool, "(") {
+							trace.Tools = append(trace.Tools, step.Tool)
+						}
+					}
+				}
+				finalText, _ := snap["summary"].(string)
+				if finalText == "" {
+					finalText = "The agent run ended without a final summary. Check the run trace for its last tool result."
+				}
+				if run.Status != "done" {
+					run.mu.Lock()
+					if len(run.Steps) > 0 && run.Steps[len(run.Steps)-1].Err != "" {
+						streamErr = fmt.Errorf("%s", run.Steps[len(run.Steps)-1].Err)
+					}
+					run.mu.Unlock()
+				}
+				reply.WriteString(finalText)
+				send("delta", map[string]any{"text": finalText})
+				goto agentChatFinished
+			case <-ticker.C:
+				snap := run.Snapshot()
+				send("agent_status", map[string]any{"run_id": run.ID, "status": snap["status"]})
+				if steps, ok := snap["steps"].([]agent.Step); ok && len(steps) > lastStepCount {
+					for _, step := range steps[lastStepCount:] {
+						send("tool_step", step)
+					}
+					lastStepCount = len(steps)
+				}
+			}
+		}
+	agentChatFinished:
+	}rt).Milliseconds()
 	trace.LatencyMs = latency
 	trace.Provider = usedProvider.Name
 	trace.Model = usedModel
