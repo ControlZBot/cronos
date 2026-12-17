@@ -139,7 +139,6 @@ import com.cognos.ui.components.TypingDots
 import com.cognos.ui.theme.CognosColors
 import com.cognos.ui.theme.CognosSpacing
 import com.cognos.ui.theme.envelopeStep
-import com.cognos.ui.theme.GlassSurface
 import com.cognos.ui.theme.SeamlessMotion
 import com.cognos.ui.theme.SmoothShape
 import com.cognos.ui.theme.moteSeed
@@ -694,16 +693,16 @@ private fun buildRows(messages: List<ChatUiMessage>): List<ChatRow> {
 @Composable
 private fun DaySeparator(label: String) {
     Box(modifier = Modifier.fillMaxWidth().padding(vertical = CognosSpacing.sm)) {
-        GlassSurface(
-            modifier = Modifier.align(Alignment.Center),
-            shape = SmoothShape(28f),
-            alpha = 0.85f,
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .glass(RoundedCornerShape(28.dp), GlassStrength.Chip)
+                .padding(horizontal = CognosSpacing.md, vertical = 4.dp),
         ) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = CognosSpacing.md, vertical = 4.dp),
             )
         }
     }
@@ -765,12 +764,18 @@ private fun GhostBubble(
                 transformOrigin = TransformOrigin(1f, 1f)
             },
     ) {
-        GlassSurface(shape = smoothBubbleShape(true, true, true), alpha = 0.98f) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(listOf(CognosColors.Accent, Color(0xFF0066D6))),
+                    smoothBubbleShape(true, true, true),
+                )
+                .padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.md),
+        ) {
             Text(
                 send.text,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.md),
                 maxLines = 3,
             )
         }
