@@ -343,9 +343,15 @@ Shell: Settings added to `edgeToEdge`; `ShellBack` provided.
   active conversation on the right, with list selection updating the shared chat ViewModel.
 * **Design acceptance so far:** no legacy `GlassSurface` calls remain in the chat screen/bubble/tray/block
   renderers. Chat content is solid graphite/blue; glass remains reserved for chrome and the long-press panel.
-* **Build status:** `:app:assembleDebug` passed after restoring the omitted Android data-layer files. The
-  stricter lint/unit-test/assemble run for the table renderer is pending; do not treat Step 10 as fully
-  validated until that run completes.
+* **Build / QA status:** debug APK assembly passed on the Step 10 source, and GitHub Actions Android 15
+  emulator install + launch passed once (run `50102108744`). A later emulator rerun (run `50103318035`)
+  failed while downloading the Android 35 x86_64 system image (`Error reading Zip content`), before
+  `adb install` was reached; treat that as a runner/SDK download failure, not an app crash.
+  * Full gates (`:app:lintDebug :app:testDebugUnitTest :app:assembleDebug`) exposed two unrelated existing
+    lint issues that have now been fixed: use the API-34 `PendingIntent` overload for Quick Settings tile
+    launches (with a narrow lint suppression for the legacy pre-34 path), and remove the unnecessary
+    `.then()` around the bubble service's receiver-aware `clickable` modifier. The latest full-gate run
+    after these fixes is pending; do not mark Step 10 fully validated until it completes.
 * **Not done / deliberately unchanged:** no chat rename/delete UI (the Go API has no routes); find-in-chat
   searches the currently loaded conversation messages only; image previews are for local attachments selected
   in this client. No on-device visual/accessibility pass has been performed yet.
