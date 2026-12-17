@@ -70,6 +70,7 @@ type Run struct {
 	AllowedTools map[string]bool // nil ⇒ all tools (parent runs); children get a non-nil scope
 	Summary      string          // child final summary (result contract)
 	Model        string          // requested model for DelegateFn routing
+	Complete     func(context.Context, string) (string, error)
 }
 
 // Step records one tool invocation outcome.
@@ -180,6 +181,7 @@ type StartOptions struct {
 	Role         string
 	AllowedTools map[string]bool
 	Model        string // recorded on the run; DelegateFn consumes it
+	Complete     func(context.Context, string) (string, error)
 }
 
 // StartOpts is Start with options.
