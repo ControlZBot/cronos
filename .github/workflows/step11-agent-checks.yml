@@ -41,3 +41,12 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+      - name: Package exact source revision
+        run: git archive --format=zip --output=cronos-step11-source.zip HEAD
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-step11-source-${{ github.sha }}
+          path: cronos-step11-source.zip
+          if-no-files-found: error
+          retention-days: 14
