@@ -36,8 +36,10 @@ jobs:
         with:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
       - name: Verify Gradle wrapper
+        working-directory: android
         run: test -f gradlew && chmod +x gradlew
       - name: Run lint, unit tests, and debug assembly
+        working-directory: android
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
       - name: Upload debug APK
         if: success()
