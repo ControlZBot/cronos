@@ -1,0 +1,29 @@
+name: Step 11 agent checks
+
+on:
+  push:
+    branches:
+      - "step-11-*"
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build embedded web frontend
+        run: |
+          npm --prefix web ci || npm --prefix web install
+          npm --prefix web run build
+      - name: Run Go tests
+        run: go test -tags sqlite_fts5 -count=1 ./...
