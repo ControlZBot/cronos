@@ -33,6 +33,8 @@ jobs:
           java-version: "17"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
       - name: Verify Gradle wrapper
         run: test -f gradlew && chmod +x gradlew
       - name: Run lint, unit tests, and debug assembly
@@ -43,5 +45,20 @@ jobs:
         with:
           name: cronos-step10-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Package complete source tree
+        run: git archive --format=zip --output=cronos-full-step10.zip HEAD
+      - name: Upload full source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-full-step10-source
+          path: cronos-full-step10.zip
           if-no-files-found: error
           retention-days: 14
