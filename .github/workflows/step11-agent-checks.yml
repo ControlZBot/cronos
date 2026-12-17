@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24.13"
@@ -41,12 +43,109 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
-      - name: Package exact source revision
-        run: git archive --format=zip --output=cronos-step11-source.zip HEAD
-      - name: Upload source ZIP
+      - name: Package clean Step 11 source and compare with Step 9
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show 8e74e5c4aa4be87eeb3761a0cfb7f6227b0abbda:cronos-full-step9.zip > /tmp/cronos-full-step9.zip
+          git archive --format=zip --output=/tmp/cronos-step11-unfiltered.zip HEAD
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import zipfile
+
+          step9_zip = "/tmp/cronos-full-step9.zip"
+          raw_step11 = "/tmp/cronos-step11-unfiltered.zip"
+          clean_step11 = "cronos-step11-source.zip"
+          report_path = "cronos-step9-vs-step11-comparison.md"
+
+          with zipfile.ZipFile(raw_step11) as source, zipfile.ZipFile(clean_step11, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as clean:
+              for info in source.infolist():
+                  if info.filename == "cognos-4.2.0/" or info.filename.startswith("cognos-4.2.0/"):
+                      continue
+                  clean.writestr(info, source.read(info.filename), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+          def read_archive(path):
+              with zipfile.ZipFile(path) as archive:
+                  files = {i.filename: hashlib.sha256(archive.read(i.filename)).hexdigest()
+                           for i in archive.infolist()
+                           if not i.is_dir()}
+              roots = {name.split("/", 1)[0] for name in files}
+              if len(roots) == 1:
+                  root = next(iter(roots))
+                  if all(name.startswith(root + "/") for name in files):
+                      files = {name[len(root) + 1:]: digest for name, digest in files.items()}
+              return files
+
+          old = read_archive(step9_zip)
+          new = read_archive(clean_step11)
+          old_keys, new_keys = set(old), set(new)
+          common = old_keys & new_keys
+          same = sorted(name for name in common if old[name] == new[name])
+          changed = sorted(name for name in common if old[name] != new[name])
+          only_old = sorted(old_keys - new_keys)
+          only_new = sorted(new_keys - old_keys)
+
+          def total_uncompressed(path):
+              with zipfile.ZipFile(path) as archive:
+                  return sum(i.file_size for i in archive.infolist() if not i.is_dir())
+
+          def top_level(paths):
+              counts = {}
+              for path in paths:
+                  root = path.split("/", 1)[0]
+                  counts[root] = counts.get(root, 0) + 1
+              return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+          lines = [
+              "# Cronos Step 9 vs Step 11 source comparison",
+              "",
+              "Both archives were read from Git history / the Step 11 CI checkout. The Step 11 package excludes the obsolete cognos-4.2.0/ subtree.",
+              "",
+              "| Metric | Step 9 | Step 11 (clean) |",
+              "|---|---:|---:|",
+              f"| ZIP size | {os.path.getsize(step9_zip):,} bytes | {os.path.getsize(clean_step11):,} bytes |",
+              f"| Uncompressed file bytes | {total_uncompressed(step9_zip):,} | {total_uncompressed(clean_step11):,} |",
+              f"| Files | {len(old):,} | {len(new):,} |",
+              "",
+              "## File-by-file comparison",
+              "",
+              f"- Identical paths and SHA-256: **{len(same):,}**",
+              f"- Same path, different contents: **{len(changed):,}**",
+              f"- Only in Step 9: **{len(only_old):,}**",
+              f"- Only in Step 11: **{len(only_new):,}**",
+              "",
+              "## Step 9 only (first 250)",
+              "",
+              *[f"- {name}" for name in only_old[:250]],
+              "",
+              "## Step 11 only (first 250)",
+              "",
+              *[f"- {name}" for name in only_new[:250]],
+              "",
+              "## Changed files (first 250)",
+              "",
+              *[f"- {name}" for name in changed[:250]],
+              "",
+              "## Top-level file distribution",
+              "",
+              "### Step 9",
+              *[f"- {name}: {count}" for name, count in top_level(old_keys)],
+              "",
+              "### Step 11",
+              *[f"- {name}: {count}" for name, count in top_level(new_keys)],
+              "",
+          ]
+          with open(report_path, "w", encoding="utf-8") as report:
+              report.write("\n".join(lines))
+          print("\n".join(lines[:22]))
+          PY
+      - name: Upload clean source and comparison report
         uses: actions/upload-artifact@v4
         with:
-          name: cronos-step11-source-${{ github.sha }}
-          path: cronos-step11-source.zip
+          name: cronos-step11-clean-source-and-step9-comparison-\${{ github.sha }}
+          path: |
+            cronos-step11-source.zip
+            cronos-step9-vs-step11-comparison.md
           if-no-files-found: error
           retention-days: 14
