@@ -53,6 +53,15 @@ jobs:
           test -s "$ARCHIVE"
           unzip -oq "$ARCHIVE" -d /tmp/cognos-source
 
+          # Some source bundles wrap the project in one top-level folder.
+          SOURCE_ROOT='/tmp/cognos-source'
+          if [ ! -f "$SOURCE_ROOT/android/gradlew" ]; then
+            WRAPPER="$(find "$SOURCE_ROOT" -type f -path '*/android/gradlew' -print -quit)"
+            test -n "$WRAPPER"
+            SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          fi
+          test -f "$SOURCE_ROOT/android/gradlew"
+
           # Keep the existing workflow files. GITHUB_TOKEN cannot push
           # modifications under .github/workflows.
           rsync -a \
@@ -62,7 +71,7 @@ jobs:
             --exclude='cognos-4.2.0-source.zip (1)' \
             --exclude='cronos-full-step9.zip' \
             --exclude='.github/workflows/' \
-            /tmp/cognos-source/ ./
+            "$SOURCE_ROOT/" ./
 
           rm -f 'SEND-TO-AI-cronos-4.2.0-source.zip' 'cognos-4.2.0-source.zip' 'cognos-4.2.0-source.zip (1)' 'cronos-full-step9.zip'
           chmod +x android/gradlew
