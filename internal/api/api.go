@@ -1147,8 +1147,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 							continue
 						}
 						definitions = append(definitions, infer.ToolDef{
-							Type: "function", Name: ti.Name, Description: ti.Description,
-							Parameters: json.RawMessage(ti.Schema),
+							Type: "function",
+							Function: infer.ToolFunction{
+								Name: ti.Name, Description: ti.Description,
+								Parameters: json.RawMessage(ti.Schema),
+							},
 						})
 					}
 				}
