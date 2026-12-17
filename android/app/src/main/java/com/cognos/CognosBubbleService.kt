@@ -254,6 +254,10 @@ class CognosBubbleService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
                         is com.cognos.data.api.ChatSse.TracePartial -> {
                             ev.sessionId?.let { askSessionId = it }
                         }
+                        // Lifecycle/tool events are informational; the overlay
+                        // keeps rendering the streamed answer and final trace.
+                        is com.cognos.data.api.ChatSse.AgentStatus -> Unit
+                        is com.cognos.data.api.ChatSse.ToolStep -> Unit
                         is com.cognos.data.api.ChatSse.Done -> {
                             ev.payload.session_id?.let { askSessionId = it }
                             if (ev.payload.blocks.isNotEmpty()) {
