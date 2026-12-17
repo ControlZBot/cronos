@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 0
 
       - name: Verify source archive
-        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != '' || hashFiles('cronos-full-step9.zip') != '' || hashFiles('cronos-full-step9.zip') != ''
+        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != '' || hashFiles('cronos-full-step9.zip') != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -41,7 +41,7 @@ jobs:
           unzip -tq "$ARCHIVE"
 
       - name: Extract and commit source
-        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != ''
+        if: hashFiles('SEND-TO-AI-cronos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip') != '' || hashFiles('cognos-4.2.0-source.zip (1)') != '' || hashFiles('cronos-full-step9.zip') != ''
         shell: bash
         run: |
           set -euo pipefail
