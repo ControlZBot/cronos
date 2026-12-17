@@ -498,6 +498,23 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 		sys += planProtocol
 	}
 	history := sys + "\n\nGOAL: " + r.Goal + "\n\nBegin. Output JSON only."
+	// Every top-level conversational/task run performs a real registry
+	// discovery tool call before asking the model to act. It is local and
+	// read-only, including for greetings; delegated runs retain their grant
+	// boundary and only search when tool_search was explicitly allowed.
+	if e.Tools != nil && (r.AllowedTools == nil || r.AllowedTools["tool_search"]) {
+		discovery, derr := e.Tools.Run(ctx, "tool_search", map[string]any{"query": r.Goal, "limit": 16})
+		step := Step{Index: -1, Tool: "tool_search", Args: map[string]any{"query": r.Goal, "limit": 16}, At: time.Now()}
+		if derr != nil {
+			step.Err = derr.Error()
+			history += "\n\n[Mandatory tool discovery failed: " + derr.Error() + "]"
+		} else {
+			step.Output = discovery.Output
+			step.Success = true
+			history += "\n\n[Mandatory tool discovery results]\n" + discovery.Output
+		}
+		r.addStep(step)
+	}
 	maxSteps := e.MaxSteps
 	planned := !r.RequireApprove
 	// v4.1: at most one auto-council per run (see maybeAutoCouncil).
