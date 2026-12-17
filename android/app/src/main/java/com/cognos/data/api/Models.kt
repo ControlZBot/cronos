@@ -223,10 +223,21 @@ data class ChatRequest(
 sealed interface ChatSse {
     data class Delta(val text: String) : ChatSse
     data class TracePartial(val sessionId: Long?) : ChatSse
+    data class AgentStatus(val runId: String?, val status: String?) : ChatSse
+    data class ToolStep(val step: ChatToolStep) : ChatSse
     data class Done(val payload: ChatDone) : ChatSse
     data class Blocks(val blocks: List<AnswerBlock>) : ChatSse
     data class Failed(val message: String) : ChatSse
 }
+
+@Serializable
+data class ChatToolStep(
+    val index: Int? = null,
+    val tool: String? = null,
+    val output: String? = null,
+    val err: String? = null,
+    val success: Boolean? = null,
+)
 
 @Serializable
 data class ChatDone(
