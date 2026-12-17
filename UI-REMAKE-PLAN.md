@@ -4,12 +4,13 @@
 > earlier work) can continue the remake without redesigning anything. Update the "Step log" and the
 > checklist at the end of every step. Ship the **full source zip** after every step.
 
-Status at time of writing: **Steps 0–9 done. Step 10 implementation is in progress.**
-The first CI build exposed that the broad `data/` ignore rule had omitted the Android data layer from
-the source import. The rule is now scoped to the repository-root runtime data directory, and the missing
-Android source has been restored from the original Step 9 archive. `:app:assembleDebug` passed on the
-recovered source at commit `870f231`; the full Step 10 gates (`:app:lintDebug`,
-`:app:testDebugUnitTest`, `:app:assembleDebug`) are still being verified on the latest UI changes.
+Status at time of writing: **Steps 0–9 done. Step 10 implementation is present; CI gates pass.**
+The broad `data/` ignore rule had omitted the Android data layer during source import; it is now scoped to
+the repository-root runtime data directory, and the Android source has been restored from the Step 9 archive.
+The full Step 10 Android gates (`:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug`) passed
+on commit `35d7d7e`. Android 15 emulator APK build also passed; install/launch is still being checked.
+The release workflow's frontend build/type-check and Go FTS5 tests now pass after building `web/dist` before
+Go compilation.
 
 ---------------------------------------------------------------------------------------------------
 ## 0. Rules for the next AI (non-negotiable)
@@ -343,15 +344,15 @@ Shell: Settings added to `edgeToEdge`; `ShellBack` provided.
   active conversation on the right, with list selection updating the shared chat ViewModel.
 * **Design acceptance so far:** no legacy `GlassSurface` calls remain in the chat screen/bubble/tray/block
   renderers. Chat content is solid graphite/blue; glass remains reserved for chrome and the long-press panel.
-* **Build / QA status:** debug APK assembly passed on the Step 10 source, and GitHub Actions Android 15
-  emulator install + launch passed once (run `50102108744`). A later emulator rerun (run `50103318035`)
-  failed while downloading the Android 35 x86_64 system image (`Error reading Zip content`), before
-  `adb install` was reached; treat that as a runner/SDK download failure, not an app crash.
-  * Full gates (`:app:lintDebug :app:testDebugUnitTest :app:assembleDebug`) exposed two unrelated existing
-    lint issues that have now been fixed: use the API-34 `PendingIntent` overload for Quick Settings tile
-    launches (with a narrow lint suppression for the legacy pre-34 path), and remove the unnecessary
-    `.then()` around the bubble service's receiver-aware `clickable` modifier. The latest full-gate run
-    after these fixes is pending; do not mark Step 10 fully validated until it completes.
+* **Build / QA status:** full Android gates (`:app:lintDebug :app:testDebugUnitTest :app:assembleDebug`)
+  passed on commit `35d7d7e` (workflow run `50109749978`). Lint blockers found during validation were fixed:
+  the Quick Settings tile uses the API-34 `PendingIntent` overload with a narrow suppression for the
+  intentional pre-34 fallback; the bubble service uses the receiver-aware `clickable` modifier without
+  an unnecessary `.then()`; and the manifest declares camera hardware as optional because camera permission
+  is runtime/optional. Android 15 emulator APK build passed on the same source (run `50109749162`); the
+  emulator install/launch step is still running, so do not mark physical-device or full visual QA complete.
+  Release CI run `50109810713` passed frontend build + TypeScript and Go FTS5 tests; Linux amd64 and arm64
+  packaging also passed, with Android APK packaging still running at last check.
 * **Not done / deliberately unchanged:** no chat rename/delete UI (the Go API has no routes); find-in-chat
   searches the currently loaded conversation messages only; image previews are for local attachments selected
   in this client. No on-device visual/accessibility pass has been performed yet.
@@ -408,7 +409,7 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 * **Acceptance:** no red brand colour left except recording/destructive/badge; assist overlay uses glass-style panel
   (translucent dark + hairline) consistent with the app.
 
-### [~] Step 10 — Chat deep polish (implementation present; full gates pending)
+### [~] Step 10 — Chat deep polish (implementation present; CI gates passed; device QA pending)
 * **Files:** `ui/chat/ChatScreen.kt`, `ChatBubbles.kt`, `ChatComposer.kt`, `ChatTray.kt`,
   `ChatBlocks.kt`, `Markdown.kt`, `ChatViewModel.kt`; `ui/shell/AppShell.kt`.
 * **Implemented:** content cards for existing structured answer blocks; Markdown code labels/copy and pipe tables;
@@ -417,7 +418,8 @@ Legend per step: **Files** · **Today** · **Target** · **UX fixes** · **Accep
 * **Preserved:** streaming/typing indicator, orb, empty-state suggestions, day separators, scroll-to-latest,
   existing task composer and server action behaviour. No new chat rename/delete API or UI.
 * **Acceptance:** no legacy `GlassSurface` in the chat renderers and source split into
-  `ChatScreen/ChatComposer/ChatBubbles/ChatTray`; final CI gates and device checks remain.
+  `ChatScreen/ChatComposer/ChatBubbles/ChatTray`; full Android CI gates passed, while emulator install/launch
+  and physical-device/accessibility verification remain.
 * **Only if the Go side is extended:** chat rename/delete (needs new `PATCH/DELETE /api/v1/sessions/{id}`); otherwise don't add UI.
 
 ### [ ] Step 11 — Cleanup, QA, release
