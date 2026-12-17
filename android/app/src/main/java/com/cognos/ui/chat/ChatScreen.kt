@@ -93,6 +93,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -801,6 +802,8 @@ private fun Bubble(
     val isUser = message.role == "user"
     val isSystem = message.role == "system"
     var menuOpen by remember(message.id) { mutableStateOf(false) }
+    var selectingText by remember(message.id) { mutableStateOf(false) }
+    val bubbleHaptics = LocalHapticFeedback.current
 
     // Apple-tuned pop: ζ≈0.65 spring on scale+alpha, origin at the tail.
     val pop = remember(message.id) { androidx.compose.animation.core.Animatable(if (reducedMotion) 1f else 0f) }
@@ -862,7 +865,10 @@ private fun Bubble(
                         }
                         .combinedClickable(
                             onClick = {},
-                            onLongClick = { menuOpen = true },
+                            onLongClick = {
+                                bubbleHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuOpen = true
+                            },
                         )
                         .semantics {
                             contentDescription = (if (isUser) "You" else if (isSystem) "Note" else "Cognos") +
@@ -885,7 +891,22 @@ private fun Bubble(
                             )
                             .padding(horizontal = CognosSpacing.lg, vertical = CognosSpacing.md),
                     ) {
-                        BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                        if (selectingText) {
+                            SelectionContainer {
+                                BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                            }
+                            Text(
+                                "Done selecting",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable { selectingText = false }
+                                    .padding(top = CognosSpacing.xs, vertical = CognosSpacing.xs)
+                                    .semantics { contentDescription = "Finish selecting message text" },
+                            )
+                        } else {
+                            BubbleBody(message = message, isUser = isUser, isSystem = isSystem, reducedMotion = reducedMotion)
+                        }
                         if (lastOfGroup && !message.streaming) {
                             message.createdAt?.let { whenTxt ->
                                 Text(
@@ -932,36 +953,30 @@ private fun Bubble(
                         current = message.reaction,
                         isUser = isUser,
                         reducedMotion = reducedMotion,
+                        canRegenerate = canRegenerate,
                         onPick = { picked ->
                             menuOpen = false
                             // Tap the active reaction again = remove (tapback).
                             onReact(if (picked == message.reaction) null else picked)
                         },
+                        onCopy = {
+                            menuOpen = false
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Cronos message", message.text))
+                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        },
+                        onRegenerate = {
+                            menuOpen = false
+                            onRegenerate()
+                        },
+                        onSelectText = {
+                            menuOpen = false
+                            selectingText = true
+                        },
                         onDismiss = { menuOpen = false },
                     )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Copy") },
-                        onClick = {
-                            menuOpen = false
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("cognos", message.text))
-                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                        },
-                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    )
-                    if (canRegenerate) {
-                        DropdownMenuItem(
-                            text = { Text("Regenerate") },
-                            onClick = {
-                                menuOpen = false
-                                onRegenerate()
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        )
-                    }
-                }
+
             }
         }
     }
@@ -992,7 +1007,11 @@ private fun ReactionArc(
     current: String?,
     isUser: Boolean,
     reducedMotion: Boolean,
+    canRegenerate: Boolean,
     onPick: (String) -> Unit,
+    onCopy: () -> Unit,
+    onRegenerate: () -> Unit,
+    onSelectText: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val enter = remember { androidx.compose.animation.core.Animatable(if (reducedMotion) 1f else 0f) }
@@ -1024,31 +1043,46 @@ private fun ReactionArc(
                 },
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            GlassSurface(shape = SmoothShape(28f), alpha = 0.96f) {
-                Row(
-                    modifier = Modifier.padding(horizontal = CognosSpacing.xs, vertical = CognosSpacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    reactionGlyphs.forEach { g ->
-                        val active = g.id == current
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(
-                                    if (active) g.color else Color.Transparent,
-                                    androidx.compose.foundation.shape.CircleShape,
+            GlassPanel(
+                shape = RoundedCornerShape(24.dp),
+                strength = GlassStrength.Panel,
+            ) {
+                Column(modifier = Modifier.padding(CognosSpacing.xs)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        reactionGlyphs.forEach { g ->
+                            val active = g.id == current
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) g.color else Color.Transparent,
+                                        CircleShape,
+                                    )
+                                    .clickable { onPick(g.id) }
+                                    .semantics { contentDescription = g.label + if (active) " (selected)" else "" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    g.emoji,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (active) Color.White else g.color,
                                 )
-                                .clickable { onPick(g.id) }
-                                .semantics { contentDescription = g.label + if (active) " (selected)" else "" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                g.emoji,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (active) Color.White else g.color,
-                            )
+                            }
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TextButton(onClick = onCopy, modifier = Modifier.weight(1f)) { Text("Copy") }
+                        if (canRegenerate) {
+                            TextButton(onClick = onRegenerate, modifier = Modifier.weight(1f)) { Text("Regenerate") }
+                        }
+                        TextButton(onClick = onSelectText, modifier = Modifier.weight(1f)) { Text("Select text") }
                     }
                 }
             }
