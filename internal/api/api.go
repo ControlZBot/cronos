@@ -1111,11 +1111,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 					finalText = "The agent run ended without a final summary. Check the run trace for its last tool result."
 				}
 				if run.Status != "done" {
-					run.mu.Lock()
-					if len(run.Steps) > 0 && run.Steps[len(run.Steps)-1].Err != "" {
-						streamErr = fmt.Errorf("%s", run.Steps[len(run.Steps)-1].Err)
+					if steps, ok := snap["steps"].([]agent.Step); ok && len(steps) > 0 && steps[len(steps)-1].Err != "" {
+						streamErr = fmt.Errorf("%s", steps[len(steps)-1].Err)
 					}
-					run.mu.Unlock()
 				}
 				reply.WriteString(finalText)
 				send("delta", map[string]any{"text": finalText})
@@ -1132,7 +1130,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	agentChatFinished:
-	}rt).Milliseconds()
+	}
+
+	latency := time.Since(start).Milliseconds()
 	trace.LatencyMs = latency
 	trace.Provider = usedProvider.Name
 	trace.Model = usedModel
