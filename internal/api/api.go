@@ -1071,9 +1071,23 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 
 	var chatBlocks []map[string]any
 	if heuristic {
+		// Even without a configured inference provider, every incoming chat
+		// message consults the live tool registry. This is a local read-only
+		// operation; it does not pretend that a model-driven agent ran.
+		var discoveryTool string
+		if s.Agent != nil && s.Agent.Tools != nil {
+			if _, derr := s.Agent.Tools.Run(r.Context(), "tool_search", map[string]any{"query": req.Message, "limit": 16}); derr == nil {
+				discoveryTool = "tool_search"
+			} else {
+				log.Printf("chat: mandatory tool discovery failed: %v", derr)
+			}
+		}
 		replyText, tools := s.heuristicReply(r.Context(), req.Message, sessionID)
 		reply.WriteString(replyText)
 		trace.Tools = tools
+		if discoveryTool != "" {
+			trace.Tools = append([]string{discoveryTool}, trace.Tools...)
+		}
 		send("delta", map[string]any{"text": replyText})
 		// Release pass: structured recall blocks (choices/files) ride
 		// along when the turn looks like a file/conversation recall.
