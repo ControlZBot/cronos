@@ -410,7 +410,7 @@ internal fun Bubble(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clickable { selectingText = false }
-                                    .padding(top = CognosSpacing.xs, vertical = CognosSpacing.xs)
+                                    .padding(top = CognosSpacing.xs, bottom = CognosSpacing.xs)
                                     .semantics { contentDescription = "Finish selecting message text" },
                             )
                         } else {
