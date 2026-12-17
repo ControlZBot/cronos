@@ -101,3 +101,16 @@ func TestLegacyToolSchemaPreservesPrimitiveTypeHints(t *testing.T) {
 		}
 	}
 }
+
+func TestToolArgumentTypesAreValidated(t *testing.T) {
+	contract := ToolContract{
+		Name: "image_understand",
+		Schema: parseLegacyParams(`{"attachment_id":"integer","prompt?":"string"}`),
+	}
+	if err := ValidateToolArgs(contract, map[string]any{"attachment_id": float64(42)}); err != nil {
+		t.Fatalf("valid integer argument rejected: %v", err)
+	}
+	if err := ValidateToolArgs(contract, map[string]any{"attachment_id": "42"}); err == nil {
+		t.Fatal("string attachment_id unexpectedly passed integer validation")
+	}
+}
