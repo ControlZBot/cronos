@@ -8,7 +8,7 @@ Status at time of writing: **Steps 0–9 done. Step 10 implementation is present
 The broad `data/` ignore rule had omitted the Android data layer during source import; it is now scoped to
 the repository-root runtime data directory, and the Android source has been restored from the Step 9 archive.
 The full Step 10 Android gates (`:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug`) passed
-on commit `35d7d7e`. Android 15 emulator APK build also passed; install/launch is still being checked.
+on commit `35d7d7e`. Android 15 emulator APK build, install, and launch also passed (run `50109749162`).
 The release workflow's frontend build/type-check and Go FTS5 tests now pass after building `web/dist` before
 Go compilation.
 
@@ -350,9 +350,9 @@ Shell: Settings added to `edgeToEdge`; `ShellBack` provided.
   intentional pre-34 fallback; the bubble service uses the receiver-aware `clickable` modifier without
   an unnecessary `.then()`; and the manifest declares camera hardware as optional because camera permission
   is runtime/optional. Android 15 emulator APK build passed on the same source (run `50109749162`); the
-  emulator install/launch step is still running, so do not mark physical-device or full visual QA complete.
+  emulator install/launch also passed; physical-device and full visual/accessibility QA remain.
   Release CI run `50109810713` passed frontend build + TypeScript and Go FTS5 tests; Linux amd64 and arm64
-  packaging also passed, with Android APK packaging still running at last check.
+  packaging passed; the Android APK job is running in release workflow run `50110539398`.
 * **Not done / deliberately unchanged:** no chat rename/delete UI (the Go API has no routes); find-in-chat
   searches the currently loaded conversation messages only; image previews are for local attachments selected
   in this client. No on-device visual/accessibility pass has been performed yet.
