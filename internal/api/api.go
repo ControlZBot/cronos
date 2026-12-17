@@ -439,6 +439,55 @@ func NewServer(cfg *config.Config, db *store.DB, dev *device.Bridge) (*Server, e
 		out, err := s.Linux.Exec(ctx, cmd, timeout)
 		return agent.Result{Output: out}, err
 	})
+
+	// Dedicated visual understanding is independent of the primary chat
+	// model. Text-only chat models can request this tool for image attachments.
+	s.Agent.Tools.ImageUnderstandFn = func(ctx context.Context, attachmentID int64, prompt string) (agent.Result, error) {
+		att, err := db.GetAttachment(attachmentID)
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("image attachment %d not found", attachmentID)
+		}
+		if att.Kind != "image" {
+			return agent.Result{}, fmt.Errorf("attachment %d is %q, not an image", attachmentID, att.Kind)
+		}
+		data, err := os.ReadFile(att.Path)
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("read image attachment: %w", err)
+		}
+		if len(data) == 0 || len(data) > 5<<20 {
+			return agent.Result{}, fmt.Errorf("image size is unsupported for visual analysis")
+		}
+		if prompt == "" {
+			prompt = "Describe the image, identify relevant objects and visible text, explain relationships, and state uncertainty."
+		}
+		parts := []map[string]any{
+			{"type": "text", "text": prompt + "\nReturn grounded observations only. Clearly separate visible facts from inference."},
+			{"type": "image_url", "image_url": map[string]any{"url": "data:" + att.MediaType + ";base64," + b64(data)}},
+		}
+		var lastErr error
+		for _, provider := range s.Router.ProvidersFor(infer.RoleChat) {
+			model := s.pickChatModel(provider, "")
+			started := time.Now()
+			answer, usage, callErr := infer.ChatOnce(ctx, provider, model, []infer.Message{
+				{Role: "system", Content: "You are Cronos Visual Understanding. Analyze the supplied image for a text-only assistant. Be precise, describe layout and relationships, transcribe readable text, and never claim to see details that are unclear."},
+				{Role: "user", Parts: parts},
+			})
+			if callErr != nil {
+				lastErr = callErr
+				s.Router.RecordOutcome(provider, time.Since(started), nil, callErr)
+				continue
+			}
+			s.Router.RecordOutcome(provider, time.Since(started), usage, nil)
+			return agent.Result{Output: answer}, nil
+		}
+		if ocr := s.extractImageText(ctx, att.Path); ocr != "" {
+			return agent.Result{Output: "Vision provider unavailable; OCR-only fallback (visual layout and objects are not interpreted):\n" + ocr}, nil
+		}
+		if lastErr != nil {
+			return agent.Result{}, fmt.Errorf("no configured provider could analyze this image: %w", lastErr)
+		}
+		return agent.Result{}, fmt.Errorf("no vision-capable provider is available")
+	}
 	// v4 linux_session tool → the same manager the HTTP surface uses.
 	s.Agent.Tools.LinuxSessionFn = func(ctx context.Context, action, name, cmd string, timeoutS int) (agent.Result, error) {
 		mgr := s.Linux.Sessions()
