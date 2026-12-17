@@ -144,7 +144,7 @@ private fun QuestionnaireCard(
     var submitted by remember(block.decision_id) { mutableStateOf(false) }
     ContentCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(CognosSpacing.md).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CognosSpacing.xs),
         ) {
             block.title?.takeIf { it.isNotBlank() }?.let {
@@ -155,7 +155,7 @@ private fun QuestionnaireCard(
                 q.options.forEach { opt ->
                     val selected = answers[q.id] == opt.id
                     ContentCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Answer: ${opt.label}" },
                         accent = if (selected) MaterialTheme.colorScheme.primary else null,
                         onClick = {
                             if (!submitted) answers = answers + (q.id to opt.id)
@@ -223,7 +223,8 @@ private fun ChoiceRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced
         label = "choicePop",
     )
     ContentCard(
-        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
+            .semantics { contentDescription = "Choose: ${opt.label}" },
         onClick = { onChoice(opt) },
     ) {
         Column(modifier = Modifier.padding(CognosSpacing.md)) {
@@ -238,7 +239,7 @@ private fun ChoiceRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced
 @Composable
 private fun FileRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced: Boolean) {
     ContentCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open file: ${opt.label}" },
         onClick = { onChoice(opt) },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +263,7 @@ private fun ImageRow(opt: BlockOption, onChoice: (BlockOption) -> Unit, reduced:
     // row never fabricates a picture — it shows the source label and
     // opens the real item on tap.
     ContentCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Image: ${opt.label}" },
         onClick = { onChoice(opt) },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
