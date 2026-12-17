@@ -62,11 +62,12 @@ func TestAgentWritesRunsFixesScript(t *testing.T) {
 	}
 	steps := snap["steps"].([]Step)
 	// v4: the __done__ completion is recorded as a step (summary contract).
-	if len(steps) != 2 || steps[0].Tool != "python_exec" || !steps[0].Success || steps[1].Tool != "__done__" {
+	if len(steps) != 3 || steps[0].Tool != "tool_search" || !steps[0].Success ||
+		steps[1].Tool != "python_exec" || !steps[1].Success || steps[2].Tool != "__done__" {
 		t.Fatalf("steps=%+v", steps)
 	}
-	if !strings.Contains(steps[0].Output, "hello cognos") {
-		t.Fatalf("output=%q", steps[0].Output)
+	if !strings.Contains(steps[1].Output, "hello cognos") {
+		t.Fatalf("output=%q", steps[1].Output)
 	}
 }
 
@@ -84,8 +85,8 @@ func TestAgentStepLimitAndCancel(t *testing.T) {
 	if run.Snapshot()["status"] != "failed" {
 		t.Fatalf("step-limited status=%v", run.Snapshot()["status"])
 	}
-	if len(run.Snapshot()["steps"].([]Step)) != 3 {
-		t.Fatalf("steps=%d want 3", len(run.Snapshot()["steps"].([]Step)))
+	if len(run.Snapshot()["steps"].([]Step)) != 4 {
+		t.Fatalf("steps=%d want 4 including mandatory discovery", len(run.Snapshot()["steps"].([]Step)))
 	}
 
 	// Cancel: model blocks until ctx done.
