@@ -1,5 +1,6 @@
 package com.cognos
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -36,6 +37,7 @@ class CognosTileService : TileService() {
      * below points long-press users at the default-assistant assignment.
      * (v4 plan note: session routing happens via power-button/gesture.)
      */
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val intent = Intent(this, AssistActivity::class.java).apply {
@@ -52,7 +54,6 @@ class CognosTileService : TileService() {
             )
             startActivityAndCollapse(pendingIntent)
         } else {
-            @Suppress("DEPRECATION")
             startActivityAndCollapse(intent)
         }
         CognosService.recordAssistTest(this, "launched")
