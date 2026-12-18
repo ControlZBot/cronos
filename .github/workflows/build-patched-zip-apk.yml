@@ -39,19 +39,16 @@ jobs:
           test -f "$PROJECT_DIR/settings.gradle" -o -f "$PROJECT_DIR/settings.gradle.kts"
           test -f "$PROJECT_DIR/build.gradle" -o -f "$PROJECT_DIR/build.gradle.kts"
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Build debug APK from extracted ZIP
         working-directory: ${{ steps.locate.outputs.project_dir }}
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         shell: bash
         run: |
+          set -euo pipefail
+          echo "Android SDK: $ANDROID_HOME"
+          test -d "$ANDROID_HOME"
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:assembleDebug
 
@@ -64,7 +61,7 @@ jobs:
           test -s "$APK"
           echo "Built APK: $APK"
           ls -lh "$APK"
-          apksigner verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose "$APK"
 
       - name: Upload ZIP-built APK
         uses: actions/upload-artifact@v4
