@@ -1,0 +1,75 @@
+name: Build patched ZIP APK
+on:
+  push:
+    branches:
+      - build-patched-zip-apk
+    paths:
+      - .github/workflows/build-patched-zip-apk.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact ZIP commit
+        uses: actions/checkout@v4
+        with:
+          ref: 570598dfdf5d320fdf1420e2213adb7fad61d882
+
+      - name: Extract and locate Android project
+        id: locate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/patched-source"
+          unzip -q cronos-step11-patched.zip -d "$RUNNER_TEMP/patched-source"
+          echo "Archive contents:"
+          find "$RUNNER_TEMP/patched-source" -maxdepth 4 -type f | sort | head -250
+          WRAPPER="$(find "$RUNNER_TEMP/patched-source" -type f -name gradlew -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::No Gradle wrapper (gradlew) found in cronos-step11-patched.zip"
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android Gradle project: $PROJECT_DIR"
+          test -f "$PROJECT_DIR/settings.gradle" -o -f "$PROJECT_DIR/settings.gradle.kts"
+          test -f "$PROJECT_DIR/build.gradle" -o -f "$PROJECT_DIR/build.gradle.kts"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK from extracted ZIP
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify APK and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find "${{ steps.locate.outputs.project_dir }}" -type f -path '*/build/outputs/apk/*/*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          echo "Built APK: $APK"
+          ls -lh "$APK"
+          apksigner verify --verbose "$APK"
+
+      - name: Upload ZIP-built APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-step11-patched-zip-debug-apk
+          path: ${{ steps.locate.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
