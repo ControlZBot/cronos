@@ -164,3 +164,31 @@ jobs:
             cronos-step9-vs-step11-comparison.md
           if-no-files-found: error
           retention-days: 14
+
+
+  android-emulator-install:
+    name: Install APK on ARM64 Android emulator
+    needs: go-tests
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: cronos-step11-android-debug-apk
+          path: ./apk
+
+      - name: Boot ARM64 Android emulator and install APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_6
+          emulator-options: -no-window -no-audio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euxo pipefail
+            adb install -r ./apk/app-debug.apk
+            adb shell monkey -p com.cognos 1
+            sleep 15
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"
