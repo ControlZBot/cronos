@@ -67,6 +67,14 @@ android {
     }
 
     packaging {
+        // Diagnostic-only switch: produce a small APK with the same package,
+        // manifest, DEX, and debug signer but without bundled native libraries.
+        // It is for install-failure isolation only; native AI features cannot run.
+        jniLibs {
+            if (providers.gradleProperty("cronosDiagnosticNoNative").orNull == "true") {
+                excludes += "**/*.so"
+            }
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
