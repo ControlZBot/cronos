@@ -87,3 +87,5 @@ jobs:
           path: ${{ steps.locate.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
+
+# Trigger Step 12 build from the exact source archive.
