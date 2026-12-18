@@ -58,6 +58,21 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Build native-library-free install diagnostic APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -PcronosDiagnosticNoNative=true :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../cronos-step11-no-native-diagnostic.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose ../cronos-step11-no-native-diagnostic.apk
+          ls -lh ../cronos-step11-no-native-diagnostic.apk
+      - name: Upload native-library-free install diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-step11-no-native-install-diagnostic
+          path: cronos-step11-no-native-diagnostic.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Package clean Step 11 source and compare with Step 9
         shell: bash
         run: |
