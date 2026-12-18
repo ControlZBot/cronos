@@ -1,4 +1,4 @@
-name: Build Step 13 APK
+name: Build Step 14 APK
 on:
   push:
     branches:
@@ -14,21 +14,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout exact Step 13 ZIP commit
+      - name: Checkout exact Step 14 ZIP commit
         uses: actions/checkout@v4
         with:
-          ref: 31878a67d4dae658cdfe453d9b614701da57f706
+          ref: 7e4381c5728eab6f13109d177f5a5e6774a83a2a
 
       - name: Extract and locate Android project
         id: locate
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/step13-source"
-          unzip -q cronos-step13-source.zip -d "$RUNNER_TEMP/step13-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step13-source" -type f -name gradlew -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step14-source"
+          unzip -q cronos-step14-source.zip -d "$RUNNER_TEMP/step14-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step14-source" -type f -name gradlew -print -quit)"
           if [ -z "$WRAPPER" ]; then
-            echo "::error::No Gradle wrapper found in cronos-step13-source.zip"
+            echo "::error::No Gradle wrapper found in cronos-step14-source.zip"
             exit 1
           fi
           PROJECT_DIR="$(dirname "$WRAPPER")"
@@ -71,7 +71,7 @@ jobs:
           echo "Using Android SDK at $SDK"
           ls -la "$SDK"
 
-      - name: Build debug APK from extracted Step 13 ZIP
+      - name: Build debug APK from extracted Step 14 ZIP
         working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
@@ -93,12 +93,12 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
 
-      - name: Upload Step 13 ZIP-built APK
+      - name: Upload Step 14 ZIP-built APK
         uses: actions/upload-artifact@v4
         with:
-          name: cronos-step13-debug-apk
+          name: cronos-step14-debug-apk
           path: ${{ steps.locate.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
 
-# Build from the exact Step 13 source archive, not the repository Android directory.
+# Build from the exact Step 14 source archive, not the repository Android directory.
