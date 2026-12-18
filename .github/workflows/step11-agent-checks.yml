@@ -185,6 +185,8 @@ jobs:
     name: Install APK on x86_64 Google APIs emulator (ARM64 native bridge)
     needs: go-tests
     runs-on: ubuntu-latest
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Download built APK
         uses: actions/download-artifact@v4
@@ -201,8 +203,6 @@ jobs:
           profile: pixel_2
           disable-animations: true
           disable-linux-hw-accel: true
-          env:
-            ANDROID_I_WANT_MY_TCG: "yes"
           emulator-boot-timeout: 900
           cores: 2
           ram-size: 4096M
