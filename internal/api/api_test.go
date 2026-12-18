@@ -95,7 +95,7 @@ func TestHeuristicChatSSE(t *testing.T) {
 		t.Fatalf("chat = %d %s", code, body)
 	}
 	s := string(body)
-	for _, want := range []string{"event: trace_partial", "event: delta", "event: done", `"heuristic":true`, "Heuristic mode"} {
+	for _, want := range []string{"event: trace_partial", "event: delta", "event: done", `"heuristic":true`, `"tool_search"`, "Heuristic mode"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("SSE missing %q:\n%s", want, s)
 		}

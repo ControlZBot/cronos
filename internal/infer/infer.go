@@ -223,7 +223,12 @@ func wireMessages(msgs []Message) []map[string]any {
 // Strict mode is requested when the provider opts in; servers that reject
 // strict fall back to best-effort schemas (validation still runs locally).
 type ToolDef struct {
-	Type        string `json:"type"` // "function"
+	Type     string         `json:"type"` // "function"
+	Function ToolFunction   `json:"function"`
+}
+
+// ToolFunction is the standard OpenAI-compatible nested function descriptor.
+type ToolFunction struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Parameters  any    `json:"parameters,omitempty"`

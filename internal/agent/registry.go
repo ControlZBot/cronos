@@ -180,11 +180,23 @@ func parseLegacyParams(s string) json.RawMessage {
 		prop := map[string]any{"type": "string"}
 		switch {
 		case strings.HasPrefix(v, "\""):
-			prop = map[string]any{"type": "string"}
+			// Legacy manifests use both example values ("hello") and
+			// explicit type hints ("string", "integer", "boolean").
+			var hint string
+			if json.Unmarshal(raw[k], &hint) == nil {
+				switch strings.ToLower(hint) {
+				case "string", "integer", "number", "boolean":
+					prop = map[string]any{"type": strings.ToLower(hint)}
+				default:
+					prop = map[string]any{"type": "string"}
+				}
+			}
 		case strings.HasPrefix(v, "["):
 			prop = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 		case strings.HasPrefix(v, "{"):
 			prop = map[string]any{"type": "object", "additionalProperties": true}
+		case v == "true" || v == "false":
+			prop = map[string]any{"type": "boolean"}
 		default: // number literal (default value)
 			prop = map[string]any{"type": "number"}
 		}
@@ -248,6 +260,9 @@ func ValidateToolArgs(c ToolContract, args map[string]any) error {
 			}
 			continue
 		}
+		if !matchesSchemaType(f.Type, v) {
+			return fmt.Errorf("tool %s: argument %q must have type %s", c.Name, k, f.Type)
+		}
 		if len(f.Enum) > 0 {
 			s, _ := v.(string)
 			ok := false
@@ -268,6 +283,50 @@ func ValidateToolArgs(c ToolContract, args map[string]any) error {
 		}
 	}
 	return nil
+}
+
+
+func matchesSchemaType(want string, value any) bool {
+	switch want {
+	case "", "any":
+		return true
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "integer":
+		switch n := value.(type) {
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+			return true
+		case float32:
+			return float64(n) == float64(int64(n))
+		case float64:
+			return n == float64(int64(n))
+		default:
+			return false
+		}
+	case "number":
+		switch value.(type) {
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+			return true
+		default:
+			return false
+		}
+	case "array":
+		switch value.(type) {
+		case []any, []string, []map[string]any:
+			return true
+		default:
+			return false
+		}
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	default:
+		return true
+	}
 }
 
 func (f schemaField) EnumPresent() bool { return len(f.Enum) > 0 }
@@ -293,6 +352,8 @@ var builtinContracts = map[string]ToolContract{
 	"python_exec":          {Name: "python_exec", Risk: RiskWorkspace, Scope: "tool:python_exec", Source: "builtin"},
 	"http_fetch":           {Name: "http_fetch", Risk: RiskRead, Source: "builtin"},
 	"web_search":           {Name: "web_search", Risk: RiskRead, Source: "builtin"},
+	"tool_search":          {Name: "tool_search", Risk: RiskRead, Source: "builtin"},
+	"image_understand":     {Name: "image_understand", Risk: RiskRead, Source: "builtin"},
 	"memory_search":        {Name: "memory_search", Risk: RiskRead, Source: "builtin"},
 	"file_recall":          {Name: "file_recall", Risk: RiskRead, Source: "builtin"},
 	"conversation_recall":  {Name: "conversation_recall", Risk: RiskRead, Source: "builtin"},

@@ -70,6 +70,7 @@ type Run struct {
 	AllowedTools map[string]bool // nil ⇒ all tools (parent runs); children get a non-nil scope
 	Summary      string          // child final summary (result contract)
 	Model        string          // requested model for DelegateFn routing
+	Complete     func(context.Context, string) (string, error)
 }
 
 // Step records one tool invocation outcome.
@@ -180,6 +181,7 @@ type StartOptions struct {
 	Role         string
 	AllowedTools map[string]bool
 	Model        string // recorded on the run; DelegateFn consumes it
+	Complete     func(context.Context, string) (string, error)
 }
 
 // StartOpts is Start with options.
@@ -216,6 +218,7 @@ func (e *Engine) StartOpts(goal, source string, opts StartOptions) *Run {
 		Role:           opts.Role,
 		AllowedTools:   opts.AllowedTools,
 		Model:          opts.Model,
+		Complete:       opts.Complete,
 	}
 	e.mu.Lock()
 	if e.runs == nil {
@@ -478,13 +481,12 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 	ctx = withTrust(ctx, e.trustContextFor())
 	sys := agentSystem
 	if e.Tools != nil {
-		catalog := e.Tools.promptCatalog()
-		if r.AllowedTools != nil {
-			catalog = e.Tools.promptCatalogScoped(r.AllowedTools)
-		}
-		intro := "You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools:\n" +
+		// Discover a compact tool set for every run. The complete registry
+		// stays out of the model context; tool_search can expand it on demand.
+		catalog := e.Tools.promptCatalogFor(r.Goal, 16, r.AllowedTools)
+		intro := "You are Cronos, the autonomous operator inside the Cronos OS on this phone. You achieve the goal by calling tools ONE at a time. Respond with ONLY a JSON object for the next tool call:\n{\"name\":\"tool_name\",\"args\":{...}}\nAvailable tools discovered for this goal:\n" +
 			catalog +
-			"When the goal is fully verified, respond with exactly: {\"name\":\"__done__\",\"args\":{}}\nIf a tool failed, adapt: read the error, fix your approach, retry once with a correction. Never invent tool output. You may use forge_tool to create a new permanent tool when repeated shell/python hacks would be cleaner as a reusable tool."
+			"Use tool_search with a concise query whenever a needed capability is not listed. Linux is a first-class execution environment: use linux_exec or linux_session whenever a real shell, package, filesystem, build, or system workflow is useful. When the goal is fully verified, respond with exactly: {\"name\":\"__done__\",\"args\":{\"summary\":\"concise user-facing result\"}}\nIf a tool failed, adapt: read the error, fix your approach, retry once with a correction. Never invent tool output. You may use forge_tool to create a new permanent tool when repeated shell/python hacks would be cleaner as a reusable tool."
 		if r.Role != "" {
 			intro = subagentIntro(r.Role, r.Depth) + "\n\n" + intro
 		}
@@ -496,6 +498,23 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 		sys += planProtocol
 	}
 	history := sys + "\n\nGOAL: " + r.Goal + "\n\nBegin. Output JSON only."
+	// Every top-level conversational/task run performs a real registry
+	// discovery tool call before asking the model to act. It is local and
+	// read-only, including for greetings; delegated runs retain their grant
+	// boundary and only search when tool_search was explicitly allowed.
+	if e.Tools != nil && (r.AllowedTools == nil || r.AllowedTools["tool_search"]) {
+		discovery, derr := e.Tools.Run(ctx, "tool_search", map[string]any{"query": r.Goal, "limit": 16})
+		step := Step{Index: -1, Tool: "tool_search", Args: map[string]any{"query": r.Goal, "limit": 16}, At: time.Now()}
+		if derr != nil {
+			step.Err = derr.Error()
+			history += "\n\n[Mandatory tool discovery failed: " + derr.Error() + "]"
+		} else {
+			step.Output = discovery.Output
+			step.Success = true
+			history += "\n\n[Mandatory tool discovery results]\n" + discovery.Output
+		}
+		r.addStep(step)
+	}
 	maxSteps := e.MaxSteps
 	planned := !r.RequireApprove
 	// v4.1: at most one auto-council per run (see maybeAutoCouncil).
@@ -564,7 +583,7 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 			return
 		}
 		r.setStatus("planning")
-		out, err := e.complete(ctx, history)
+		out, err := e.completeRun(ctx, r, history)
 		if err != nil {
 			r.addStep(Step{Index: step, Tool: "(llm)", Err: err.Error(), At: time.Now()})
 			r.finish("failed")
@@ -577,7 +596,7 @@ func (e *Engine) loop(ctx context.Context, r *Run) {
 		if !ok {
 			// One repair retry with feedback.
 			history += "\n\nYour last reply was not a valid tool-call JSON object. Reply again with ONLY the JSON object.\nPrevious: " + truncate(out, 800)
-			out2, err2 := e.complete(ctx, history)
+			out2, err2 := e.completeRun(ctx, r, history)
 			if err2 != nil {
 				r.addStep(Step{Index: step, Tool: "(llm)", Err: err2.Error(), At: time.Now()})
 				r.finish("failed")
@@ -792,6 +811,15 @@ func (r *Run) addStep(s Step) {
 	if r.db != nil {
 		_ = r.db.AddAgentStep(r.ID, s.Index, s.Tool, s.Args, s.Output, s.Err, s.Success, s.At)
 	}
+}
+
+func (e *Engine) completeRun(ctx context.Context, r *Run, prompt string) (string, error) {
+	if r != nil && r.Complete != nil {
+		ctx2, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		return r.Complete(ctx2, prompt)
+	}
+	return e.complete(ctx, prompt)
 }
 
 func (e *Engine) complete(ctx context.Context, prompt string) (string, error) {

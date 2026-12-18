@@ -43,6 +43,9 @@ type Tools struct {
 	// DeviceBridgeFn (v3.1) talks to the Android wrapper's ContentProvider
 	// bridge (calendar/contacts/share). Nil ⇒ honest "bridge unavailable".
 	DeviceBridgeFn func(ctx context.Context, op string, args map[string]any) (map[string]any, error)
+	// ImageUnderstandFn delegates visual analysis to an available vision
+	// provider independently of the primary chat model.
+	ImageUnderstandFn func(ctx context.Context, attachmentID int64, prompt string) (Result, error)
 
 	// SignalsFn (v3.3) returns the latest wrapper-pushed device signals
 	// (screen/charging/battery + freshness) for device_info. Nil ⇒ omitted.
@@ -198,6 +201,34 @@ func (t *Tools) runUngated(ctx context.Context, name string, args map[string]any
 		return t.httpFetch(ctx, str("url"))
 	case "web_search":
 		return t.webSearch(ctx, str("query"))
+	case "image_understand":
+		if t.ImageUnderstandFn == nil {
+			return Result{}, fmt.Errorf("image understanding is unavailable: no vision provider is configured")
+		}
+		id := int64(num("attachment_id", 0))
+		if id <= 0 {
+			return Result{}, fmt.Errorf("attachment_id must be positive")
+		}
+		prompt := str("prompt")
+		if prompt == "" {
+			prompt = "Describe the image, identify relevant objects and text, and explain its structure."
+		}
+		return t.ImageUnderstandFn(ctx, id, prompt)
+	case "tool_search":
+		query := strings.TrimSpace(str("query"))
+		limit := int(num("limit", 12))
+		if limit < 1 || limit > 30 {
+			limit = 12
+		}
+		matches := t.DiscoverTools(query, limit)
+		var b strings.Builder
+		for _, ti := range matches {
+			fmt.Fprintf(&b, "- %s [%s] %s — %s\n", ti.Name, ti.Risk, ti.Parameters, ti.Description)
+		}
+		if b.Len() == 0 {
+			return Result{Output: "(no matching tools; try broader keywords)"}, nil
+		}
+		return Result{Output: b.String()}, nil
 	case "memory_search":
 		q := str("query")
 		lim := int(num("limit", 6))
@@ -627,6 +658,8 @@ func (t *Tools) ListTools() []ToolInfo {
 		{Name: "python_exec", Description: "run python3 code", Source: "builtin", Parameters: `{"code":"string"}`},
 		{Name: "http_fetch", Description: "fetch a public URL as text (SSRF-guarded)", Source: "builtin", Parameters: `{"url":"string"}`},
 		{Name: "web_search", Description: "web search via configured endpoint", Source: "builtin", Parameters: `{"query":"string"}`},
+		{Name: "tool_search", Description: "search the full native, Linux, custom, MCP and skill tool registry; returns matching tools and their argument contracts", Source: "builtin", Parameters: `{"query":"string","limit?":12}`},
+		{Name: "image_understand", Description: "analyze an image attachment using a vision-capable provider independently of the primary text model; returns structured visual observations", Source: "builtin", Parameters: `{"attachment_id":"integer","prompt?":"string"}`},
 		{Name: "memory_search", Description: "search the memory vault", Source: "builtin", Parameters: `{"query":"string","limit?":6}`},
 		{Name: "file_recall", Description: "find past files/conversations matching a query (grouped candidates with previews; ask the user to pick when ambiguous)", Source: "builtin", Parameters: `{"query":"string","limit?":9}`},
 		{Name: "graph_list", Description: "list active facts", Source: "builtin", Parameters: `{"subject?":"string","predicate?":"string"}`},

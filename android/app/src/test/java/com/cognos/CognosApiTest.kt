@@ -45,6 +45,29 @@ class CognosApiTest {
     }
 
     @Test
+    fun parsesAgentStatusEvent() {
+        val ev = CognosApi.parseChatEvent(
+            "agent_status",
+            """{"run_id":"run-123","status":"tool_call"}""",
+            json,
+        )
+        assertEquals(ChatSse.AgentStatus("run-123", "tool_call"), ev)
+    }
+
+    @Test
+    fun parsesToolStepEvent() {
+        val ev = CognosApi.parseChatEvent(
+            "tool_step",
+            """{"index":1,"tool":"image_understand","output":"A diagram","success":true}""",
+            json,
+        )
+        val step = (ev as ChatSse.ToolStep).step
+        assertEquals("image_understand", step.tool)
+        assertEquals("A diagram", step.output)
+        assertEquals(true, step.success)
+    }
+
+    @Test
     fun parsesErrorEvent() {
         val ev = CognosApi.parseChatEvent("error", """{"message":"boom"}""", json)
         assertEquals(ChatSse.Failed("boom"), ev)

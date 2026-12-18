@@ -439,6 +439,55 @@ func NewServer(cfg *config.Config, db *store.DB, dev *device.Bridge) (*Server, e
 		out, err := s.Linux.Exec(ctx, cmd, timeout)
 		return agent.Result{Output: out}, err
 	})
+
+	// Dedicated visual understanding is independent of the primary chat
+	// model. Text-only chat models can request this tool for image attachments.
+	s.Agent.Tools.ImageUnderstandFn = func(ctx context.Context, attachmentID int64, prompt string) (agent.Result, error) {
+		att, err := db.GetAttachment(attachmentID)
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("image attachment %d not found", attachmentID)
+		}
+		if att.Kind != "image" {
+			return agent.Result{}, fmt.Errorf("attachment %d is %q, not an image", attachmentID, att.Kind)
+		}
+		data, err := os.ReadFile(att.Path)
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("read image attachment: %w", err)
+		}
+		if len(data) == 0 || len(data) > 5<<20 {
+			return agent.Result{}, fmt.Errorf("image size is unsupported for visual analysis")
+		}
+		if prompt == "" {
+			prompt = "Describe the image, identify relevant objects and visible text, explain relationships, and state uncertainty."
+		}
+		parts := []map[string]any{
+			{"type": "text", "text": prompt + "\nReturn grounded observations only. Clearly separate visible facts from inference."},
+			{"type": "image_url", "image_url": map[string]any{"url": "data:" + att.MediaType + ";base64," + b64(data)}},
+		}
+		var lastErr error
+		for _, provider := range s.Router.ProvidersFor(infer.RoleChat) {
+			model := s.pickChatModel(provider, "")
+			started := time.Now()
+			answer, usage, callErr := infer.ChatOnce(ctx, provider, model, []infer.Message{
+				{Role: "system", Content: "You are Cronos Visual Understanding. Analyze the supplied image for a text-only assistant. Be precise, describe layout and relationships, transcribe readable text, and never claim to see details that are unclear."},
+				{Role: "user", Parts: parts},
+			})
+			if callErr != nil {
+				lastErr = callErr
+				s.Router.RecordOutcome(provider, time.Since(started), nil, callErr)
+				continue
+			}
+			s.Router.RecordOutcome(provider, time.Since(started), usage, nil)
+			return agent.Result{Output: answer}, nil
+		}
+		if ocr := s.extractImageText(ctx, att.Path); ocr != "" {
+			return agent.Result{Output: "Vision provider unavailable; OCR-only fallback (visual layout and objects are not interpreted):\n" + ocr}, nil
+		}
+		if lastErr != nil {
+			return agent.Result{}, fmt.Errorf("no configured provider could analyze this image: %w", lastErr)
+		}
+		return agent.Result{}, fmt.Errorf("no vision-capable provider is available")
+	}
 	// v4 linux_session tool → the same manager the HTTP surface uses.
 	s.Agent.Tools.LinuxSessionFn = func(ctx context.Context, action, name, cmd string, timeoutS int) (agent.Result, error) {
 		mgr := s.Linux.Sessions()
@@ -1022,9 +1071,23 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 
 	var chatBlocks []map[string]any
 	if heuristic {
+		// Even without a configured inference provider, every incoming chat
+		// message consults the live tool registry. This is a local read-only
+		// operation; it does not pretend that a model-driven agent ran.
+		var discoveryTool string
+		if s.Agent != nil && s.Agent.Tools != nil {
+			if _, derr := s.Agent.Tools.Run(r.Context(), "tool_search", map[string]any{"query": req.Message, "limit": 16}); derr == nil {
+				discoveryTool = "tool_search"
+			} else {
+				log.Printf("chat: mandatory tool discovery failed: %v", derr)
+			}
+		}
 		replyText, tools := s.heuristicReply(r.Context(), req.Message, sessionID)
 		reply.WriteString(replyText)
 		trace.Tools = tools
+		if discoveryTool != "" {
+			trace.Tools = append([]string{discoveryTool}, trace.Tools...)
+		}
 		send("delta", map[string]any{"text": replyText})
 		// Release pass: structured recall blocks (choices/files) ride
 		// along when the turn looks like a file/conversation recall.
@@ -1035,81 +1098,148 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		// Try providers in order; fallback only before the first token.
-		for pi, p := range providers {
-			model := s.pickChatModel(p, req.Model)
-			msgs := []infer.Message{}
-			msgs = append(msgs, infer.Message{Role: "system", Content: sysText})
-			payloadUser := userText
-			if p.Kind == "cloud" {
-				var hits map[string]int
-				payloadUser, hits = memory.Redact(userText)
-				for k, c := range hits {
-					if trace.RedactionHits == nil {
-						trace.RedactionHits = map[string]int{}
-					}
-					trace.RedactionHits[k] += c
-				}
-			}
-			// Tier 2 multimodal: extracted text rides in the payload text;
-			// image parts ride as OpenAI image_url parts (vision models).
-			userMsg := infer.Message{Role: "user", Content: payloadUser}
-			if len(req.AttachmentIDs) > 0 {
-				parts := []map[string]any{{"type": "text", "text": payloadUser}}
-				parts = append(parts, s.attachmentParts(req.AttachmentIDs)...)
-				userMsg.Parts = parts
-			}
-			msgs = append(msgs, userMsg)
-			attemptStart := time.Now()
-			ch, err := infer.StreamChat(r.Context(), p, model, msgs)
-			if err != nil {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), nil, err)
-				if strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "403") {
-					s.Router.MarkKeyBad(p.ID)
-				}
-				if pi == len(providers)-1 {
-					streamErr = err
-				}
-				continue // pre-token failure ⇒ next provider
-			}
-			gotToken := false
-			attemptTTFT = 0
-			for ev := range ch {
-				if ev.Err != nil {
-					streamErr = ev.Err
-					break // mid-stream failure: surface honestly, do not restart
-				}
-				if ev.Usage != nil {
-					usage = ev.Usage
-				}
-				if ev.Delta != "" {
-					if !gotToken {
-						attemptTTFT = time.Since(attemptStart).Milliseconds()
-					}
-					gotToken = true
-					reply.WriteString(ev.Delta)
-					send("delta", map[string]any{"text": ev.Delta})
-				}
-				if ev.Done {
-					break
-				}
-			}
-			if streamErr != nil && gotToken {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), usage, streamErr)
-				break
-			}
-			if streamErr != nil && !gotToken {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), nil, streamErr)
-				if pi < len(providers)-1 {
-					streamErr = nil // fall through to next provider
+		// Normal chat now runs through the autonomous engine. The packed
+		// conversation context remains the source of truth; each run gets a
+		// provider-specific completion callback so the user's selected model
+		// and privacy-aware provider order are preserved.
+		goal := "Respond to the user's latest message as a conversational assistant. Use tools when they materially help; do not perform unnecessary actions.\n\n[Conversation system context]\n" + sysText + "\n\n[Current user turn and retrieved context]\n" + userText
+		if len(req.AttachmentIDs) > 0 {
+			var attachmentContext strings.Builder
+			attachmentContext.WriteString("\n\n[Attachments available to tools]\n")
+			for _, id := range req.AttachmentIDs {
+				att, aerr := s.DB.GetAttachment(id)
+				if aerr != nil {
 					continue
 				}
-			} else if streamErr == nil {
-				s.Router.RecordOutcome(p, time.Since(attemptStart), usage, nil)
+				if att.Kind == "image" {
+					fmt.Fprintf(&attachmentContext, "- image attachment_id=%d filename=%s; use image_understand for visual analysis.\n", id, att.Filename)
+				} else if att.ExtractedText != "" {
+					fmt.Fprintf(&attachmentContext, "- attachment %s extracted text:\n%s\n", att.Filename, truncateStr(att.ExtractedText, 8000))
+				}
 			}
-			usedProvider, usedModel = p, model
-			break
+			goal += attachmentContext.String()
 		}
+		var completionMu sync.Mutex
+		complete := func(ctx context.Context, prompt string) (string, error) {
+			var lastErr error
+			for _, p := range providers {
+				model := s.pickChatModel(p, req.Model)
+				payload := prompt
+				if p.Kind == "cloud" {
+					payload, _ = memory.Redact(payload)
+				}
+				// Images are intentionally not forced into the primary model.
+				// The agent can call image_understand, which routes them to a
+				// vision-capable provider independently of this text model.
+				userMsg := infer.Message{Role: "user", Content: payload}
+				attemptStart := time.Now()
+				messages := []infer.Message{
+					{Role: "system", Content: agentSystemPrompt},
+					userMsg,
+				}
+				// Prefer provider-native function calling with only the tools
+				// discovered for this turn. If unsupported, fall back to the
+				// existing JSON tool-call protocol used by local models.
+				var definitions []infer.ToolDef
+				if s.Agent != nil && s.Agent.Tools != nil {
+					for _, ti := range s.Agent.Tools.DiscoverTools(prompt, 24) {
+						if len(ti.Schema) == 0 {
+							continue
+						}
+						definitions = append(definitions, infer.ToolDef{
+							Type: "function",
+							Function: infer.ToolFunction{
+								Name: ti.Name, Description: ti.Description,
+								Parameters: json.RawMessage(ti.Schema),
+							},
+						})
+					}
+				}
+				text, calls, callUsage, callErr := infer.ChatWithToolsOnce(ctx, p, model, messages, definitions)
+				if callErr == nil && len(calls) > 0 {
+					call := calls[0]
+					b, _ := json.Marshal(map[string]any{"name": call.Name, "args": call.Arguments})
+					text = string(b)
+				} else if callErr != nil {
+					// Provider rejected native tools or does not implement the
+					// compatible schema: retry once without tool definitions.
+					text, callUsage, callErr = infer.ChatOnce(ctx, p, model, messages)
+				}
+				if callErr != nil {
+					lastErr = callErr
+					s.Router.RecordOutcome(p, time.Since(attemptStart), nil, callErr)
+					if strings.Contains(callErr.Error(), "401") || strings.Contains(callErr.Error(), "403") {
+						s.Router.MarkKeyBad(p.ID)
+					}
+					continue
+				}
+				s.Router.RecordOutcome(p, time.Since(attemptStart), callUsage, nil)
+				completionMu.Lock()
+				usedProvider, usedModel, usage = p, model, callUsage
+				completionMu.Unlock()
+				return text, nil
+			}
+			if lastErr == nil {
+				lastErr = fmt.Errorf("no provider available for autonomous chat")
+			}
+			return "", lastErr
+		}
+		run := s.Agent.StartOpts(goal, "chat", agent.StartOptions{
+			TokenBudget: effBudget,
+			MaxSteps: 16,
+			Timeout: 10 * time.Minute,
+			Complete: complete,
+		})
+		lastStepCount := 0
+		lastStatus := ""
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				run.Cancel()
+				return
+			case <-run.Done:
+				snap := run.Snapshot()
+				if steps, ok := snap["steps"].([]agent.Step); ok {
+					for _, step := range steps[lastStepCount:] {
+						send("tool_step", step)
+					}
+					trace.Tools = make([]string, 0, len(steps))
+					for _, step := range steps {
+						if step.Tool != "" && !strings.HasPrefix(step.Tool, "(") {
+							trace.Tools = append(trace.Tools, step.Tool)
+						}
+					}
+				}
+				finalText, _ := snap["summary"].(string)
+				if finalText == "" {
+					finalText = "The agent run ended without a final summary. Check the run trace for its last tool result."
+				}
+				if run.Status != "done" {
+					if steps, ok := snap["steps"].([]agent.Step); ok && len(steps) > 0 && steps[len(steps)-1].Err != "" {
+						streamErr = fmt.Errorf("%s", steps[len(steps)-1].Err)
+					}
+				}
+				reply.WriteString(finalText)
+				send("delta", map[string]any{"text": finalText})
+				goto agentChatFinished
+			case <-ticker.C:
+				snap := run.Snapshot()
+				status, _ := snap["status"].(string)
+				if status != lastStatus {
+					send("agent_status", map[string]any{"run_id": run.ID, "status": status})
+					lastStatus = status
+				}
+				if steps, ok := snap["steps"].([]agent.Step); ok && len(steps) > lastStepCount {
+					for _, step := range steps[lastStepCount:] {
+						send("tool_step", step)
+					}
+					lastStepCount = len(steps)
+				}
+			}
+		}
+	agentChatFinished:
 	}
 
 	latency := time.Since(start).Milliseconds()
