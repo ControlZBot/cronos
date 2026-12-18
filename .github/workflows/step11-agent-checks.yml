@@ -167,7 +167,7 @@ jobs:
 
 
   android-emulator-install:
-    name: Install APK on x86_64 Google Play emulator (ARM64 native bridge)
+    name: Install APK on x86_64 Google APIs emulator (ARM64 native bridge)
     needs: go-tests
     runs-on: ubuntu-latest
     steps:
@@ -181,15 +181,16 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis_playstore
+          target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
           disable-animations: true
+          disable-linux-hw-accel: true
           emulator-boot-timeout: 900
           cores: 2
-          ram-size: 4096
-          heap-size: 512
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -verbose
+          ram-size: 4096M
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             set -euxo pipefail
             adb shell getprop ro.product.cpu.abilist
