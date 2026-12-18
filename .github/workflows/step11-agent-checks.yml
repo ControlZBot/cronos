@@ -214,4 +214,7 @@ jobs:
             adb install -r ./apk/app-debug.apk
             adb shell monkey -p com.cognos 1
             sleep 15
-            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"
+            APP_PID="$(adb shell pidof com.cognos | tr -d '\\r')"
+            test -n "$APP_PID"
+            echo "Cronos process is running with PID: $APP_PID"
+            adb shell dumpsys activity activities | grep -F "com.cognos" || true
