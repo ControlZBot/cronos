@@ -185,7 +185,11 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-boot-timeout: 900
+          cores: 2
+          ram-size: 4096
+          heap-size: 512
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -verbose
           script: |
             set -euxo pipefail
             adb shell getprop ro.product.cpu.abilist
