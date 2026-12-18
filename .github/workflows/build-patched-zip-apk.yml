@@ -37,6 +37,19 @@ jobs:
           test -f "$PROJECT_DIR/settings.gradle" -o -f "$PROJECT_DIR/settings.gradle.kts"
           test -f "$PROJECT_DIR/build.gradle" -o -f "$PROJECT_DIR/build.gradle.kts"
 
+      - name: Patch Kotlin DSL Base64 reference
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="app/build.gradle.kts"
+          test -f "$FILE"
+          grep -q 'java.util.Base64' "$FILE"
+          sed -i '1i import java.util.Base64' "$FILE"
+          sed -i 's/java\.util\.Base64/Base64/g' "$FILE"
+          echo "Patched Gradle Kotlin DSL Base64 reference:"
+          grep -n 'Base64' "$FILE"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
