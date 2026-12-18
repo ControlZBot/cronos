@@ -1,4 +1,4 @@
-name: Build patched ZIP APK
+name: Build Step 12 APK
 on:
   push:
     branches:
@@ -17,18 +17,18 @@ jobs:
       - name: Checkout exact ZIP commit
         uses: actions/checkout@v4
         with:
-          ref: 570598dfdf5d320fdf1420e2213adb7fad61d882
+          ref: 6a752c49f25135adc42bcf3e3acc089c8e16c5b5
 
       - name: Extract and locate Android project
         id: locate
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/patched-source"
-          unzip -q cronos-step11-patched.zip -d "$RUNNER_TEMP/patched-source"
-          WRAPPER="$(find "$RUNNER_TEMP/patched-source" -type f -name gradlew -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step12-source"
+          unzip -q cronos-step12-source.zip -d "$RUNNER_TEMP/step12-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step12-source" -type f -name gradlew -print -quit)"
           if [ -z "$WRAPPER" ]; then
-            echo "::error::No Gradle wrapper found in cronos-step11-patched.zip"
+            echo "::error::No Gradle wrapper found in cronos-step12-source.zip"
             exit 1
           fi
           PROJECT_DIR="$(dirname "$WRAPPER")"
@@ -83,7 +83,7 @@ jobs:
       - name: Upload ZIP-built APK
         uses: actions/upload-artifact@v4
         with:
-          name: cronos-step11-patched-zip-debug-apk
+          name: cronos-step12-debug-apk
           path: ${{ steps.locate.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 14
