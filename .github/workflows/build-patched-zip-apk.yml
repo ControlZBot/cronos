@@ -1,0 +1,113 @@
+name: Build Step 14 APK
+on:
+  push:
+    branches:
+      - build-patched-zip-apk
+    paths:
+      - .github/workflows/build-patched-zip-apk.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact Step 14 ZIP commit
+        uses: actions/checkout@v4
+        with:
+          ref: 7e4381c5728eab6f13109d177f5a5e6774a83a2a
+
+      - name: Extract and locate Android project
+        id: locate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/step14-source"
+          unzip -q cronos-step14-source.zip -d "$RUNNER_TEMP/step14-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step14-source" -type f -name gradlew -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::No Gradle wrapper found in cronos-step14-source.zip"
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android Gradle project: $PROJECT_DIR"
+          test -f "$PROJECT_DIR/settings.gradle" -o -f "$PROJECT_DIR/settings.gradle.kts"
+          test -f "$PROJECT_DIR/build.gradle" -o -f "$PROJECT_DIR/build.gradle.kts"
+
+      - name: Patch Kotlin DSL Java utility references
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="app/build.gradle.kts"
+          test -f "$FILE"
+          grep -q 'java.util.Base64' "$FILE"
+          grep -q 'java.util.Properties' "$FILE"
+          grep -q 'java.util.zip.ZipFile' "$FILE"
+          sed -i \
+            -e 's/java\\.util\\.Base64/Base64/g' \
+            -e 's/java\\.util\\.Properties/Properties/g' \
+            -e 's/java\\.util\\.zip\\.ZipFile/ZipFile/g' "$FILE"
+          sed -i '1i import java.util.zip.ZipFile\nimport java.util.Properties\nimport java.util.Base64' "$FILE"
+          echo "Patched Gradle Kotlin DSL imports:"
+          head -n 8 "$FILE"
+          if grep -n 'java.util\\.' "$FILE"; then
+            echo "::error::Unpatched java.util reference remains"
+            exit 1
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Resolve Android SDK environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "::error::Android SDK directory not found: $SDK"
+            ls -la /usr/local/lib/android || true
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "Using Android SDK at $SDK"
+          ls -la "$SDK"
+
+      - name: Build debug APK from extracted Step 14 ZIP
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$ANDROID_HOME"
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify APK and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find "${{ steps.locate.outputs.project_dir }}" -type f -path '*/build/outputs/apk/*/*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          echo "Built APK: $APK"
+          ls -lh "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+
+      - name: Upload Step 14 ZIP-built APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-step14-debug-apk
+          path: ${{ steps.locate.outputs.project_dir }}/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+# Build from the exact Step 14 source archive, not the repository Android directory.
