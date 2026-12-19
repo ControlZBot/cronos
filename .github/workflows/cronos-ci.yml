@@ -1,0 +1,232 @@
+name: Cronos CI (full)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cronos-ci-\${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.24.13"
+  NDK_VERSION: "27.2.12479018"
+  EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
+  SOURCE_ARCHIVE: "cronos-step21-source.zip"
+
+jobs:
+  go-and-web:
+    name: Web + Go (Step 21 source)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract and validate exact Step 21 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step21-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
+          test -n "$WRAPPER"
+          SOURCE_ROOT="\${WRAPPER%/android/gradlew}"
+          test -f "$SOURCE_ROOT/go.mod"
+          test -f "$SOURCE_ROOT/web/package-lock.json"
+          test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
+          grep -Eq '^go 1\.24\.13$' "$SOURCE_ROOT/go.mod"
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*45' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"4\.2\.3"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
+          echo "Validated Step 21 source root: $SOURCE_ROOT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: \${{ env.GO_VERSION }}
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: false
+
+      - name: Web build and TypeScript check
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix "$SOURCE_ROOT/web" ci
+          npm --prefix "$SOURCE_ROOT/web" run build
+          npx --prefix "$SOURCE_ROOT/web" tsc --noEmit -p "$SOURCE_ROOT/web/tsconfig.json"
+
+      - name: gofmt must be clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -l > "$RUNNER_TEMP/gofmt.txt"
+          if [ -s "$RUNNER_TEMP/gofmt.txt" ]; then
+            echo "::error::gofmt needed on:"
+            cat "$RUNNER_TEMP/gofmt.txt"
+            exit 1
+          fi
+
+      - name: go build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SOURCE_ROOT"
+          go build -buildvcs=false -tags sqlite_fts5 ./...
+
+      - name: go vet (informational)
+        continue-on-error: true
+        shell: bash
+        run: |
+          cd "$SOURCE_ROOT"
+          go vet -tags sqlite_fts5 ./...
+
+      - name: go test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SOURCE_ROOT"
+          go test -tags sqlite_fts5 -count=1 ./... 2>&1 | tee "$GITHUB_WORKSPACE/go-test.log"
+
+      - name: Summarise Go failures
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Go failures"
+            grep -E '^(--- FAIL|FAIL|panic:)|\.go:[0-9]+:[0-9]+:' "$GITHUB_WORKSPACE/go-test.log" | sort -u | head -80 || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Go log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-log
+          path: go-test.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android:
+    name: Android (tests + lint + Step 21 APK with daemon)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract and validate exact Step 21 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step21-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
+          test -n "$WRAPPER"
+          SOURCE_ROOT="\${WRAPPER%/android/gradlew}"
+          test -f "$SOURCE_ROOT/go.mod"
+          test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*45' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"4\.2\.3"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
+          chmod +x "$SOURCE_ROOT/android/gradlew"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: \${{ env.GO_VERSION }}
+          cache: false
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools ndk;\${{ env.NDK_VERSION }}"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: \${{ github.ref != 'refs/heads/main' }}
+
+      - name: Show toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          java -version 2>&1 | head -1
+          ls "$ANDROID_HOME/ndk"
+          test -s "$SOURCE_ROOT/android/gradle/wrapper/gradle-wrapper.jar"
+
+      - name: Unit tests + lint + debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SOURCE_ROOT/android"
+          ./gradlew --no-daemon --continue --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs=-Xmx2g \
+            :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
+
+      - name: Summarise Gradle failures
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Kotlin / Gradle failures (first 150 unique lines)"
+            grep -E '^e: |^e: file|error:|Execution failed for task|FAILED$|Unresolved reference|Go toolchain|NDK|libcognos' "$GITHUB_WORKSPACE/gradle.log" | sort -u | head -150 || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify APK has the daemon and the expected signer
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find "$SOURCE_ROOT/android/app/build/outputs/apk/debug" -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libcognos.so' || { echo "::error::libcognos.so missing from APK"; exit 1; }
+          AS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          SIG="$("$AS" verify --print-certs "$APK" | grep -i 'SHA-256 digest' | head -1 | awk '{print $NF}')"
+          echo "signer: $SIG"
+          if [ "$SIG" != "$EXPECTED_SIGNER_SHA256" ]; then
+            echo "::error::APK signer changed ($SIG). Installing over the old app will fail."
+            exit 1
+          fi
+          {
+            echo "### APK ok"
+            echo "- daemon present: yes"
+            echo "- signer: matches expected"
+            echo "- size: $(du -h "$APK" | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            gradle.log
+            \${{ runner.temp }}/step21-source/**/android/app/build/reports/**
+            \${{ runner.temp }}/step21-source/**/android/app/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-debug-apk
+          path: \${{ runner.temp }}/step21-source/**/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
