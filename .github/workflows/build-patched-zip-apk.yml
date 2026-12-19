@@ -48,13 +48,13 @@ jobs:
           grep -q 'java.util.Properties' "$FILE"
           grep -q 'java.util.zip.ZipFile' "$FILE"
           sed -i \
-            -e 's/java\\.util\\.Base64/Base64/g' \
-            -e 's/java\\.util\\.Properties/Properties/g' \
-            -e 's/java\\.util\\.zip\\.ZipFile/ZipFile/g' "$FILE"
+            -e 's/java.util.Base64/Base64/g' \
+            -e 's/java.util.Properties/Properties/g' \
+            -e 's/java.util.zip.ZipFile/ZipFile/g' "$FILE"
           sed -i '1i import java.util.zip.ZipFile\nimport java.util.Properties\nimport java.util.Base64' "$FILE"
           echo "Patched Gradle Kotlin DSL imports:"
           head -n 8 "$FILE"
-          if grep -n 'java.util\\.' "$FILE"; then
+          if grep -n 'java.util.' "$FILE"; then
             echo "::error::Unpatched java.util reference remains"
             exit 1
           fi
