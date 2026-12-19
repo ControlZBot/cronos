@@ -74,7 +74,7 @@ jobs:
 
           go_path = Path(sys.argv[1])
           source = go_path.read_text()
-          start = source.find("/*\\n#cgo CFLAGS:")
+          start = source.find("/*\n#cgo CFLAGS:")
           end_marker = "\\n*/\\nimport \"C\""
           end = source.find(end_marker, start)
           if start < 0 or end < 0:
@@ -91,7 +91,7 @@ jobs:
               return (*env)->GetStringUTFChars(env, s, NULL);
           }
           static void relStr(JNIEnv* env, jstring s, const char* p) {
-              if (s != NULL && p != NULL && *p != '\\0')
+              if (s != NULL && p != NULL && *p != '\0')
                   (*env)->ReleaseStringUTFChars(env, s, p);
           }
 
