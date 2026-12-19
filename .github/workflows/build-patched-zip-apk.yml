@@ -75,7 +75,7 @@ jobs:
           go_path = Path(sys.argv[1])
           source = go_path.read_text()
           start = source.find("/*\n#cgo CFLAGS:")
-          end_marker = "\\n*/\\nimport \"C\""
+          end_marker = "\n*/\nimport \"C\""
           end = source.find(end_marker, start)
           if start < 0 or end < 0:
               raise SystemExit("Could not isolate the original CGo preamble")
