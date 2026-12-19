@@ -62,8 +62,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Find the JNI source inside the extracted ZIP instead of assuming
-          # its path relative to the Android Gradle project root.
           mapfile -t JNI_FILES < <(grep -rl 'CognosStartDaemon' . --include='jni.go' || true)
           if [ "${#JNI_FILES[@]}" -ne 1 ]; then
             echo "::error::Expected exactly one jni.go containing CognosStartDaemon; found ${#JNI_FILES[@]}"
@@ -72,11 +70,22 @@ jobs:
           fi
           FILE="${JNI_FILES[0]}"
           echo "Patching JNI source: $FILE"
-          grep -n -B 2 -A 2 'CognosStartDaemon' "$FILE"
-          sed -i '/CognosStartDaemon/s/const char\\*/char*/g' "$FILE"
-          grep -q 'int CognosStartDaemon(char* dataDir, char* addr, char* token);' "$FILE"
-          echo "Verified corrected CGo prototype:"
-          grep -n 'CognosStartDaemon' "$FILE"
+          python3 - "$FILE" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          old = "int CognosStartDaemon(const char* dataDir, const char* addr, const char* token);"
+          new = "int CognosStartDaemon(char* dataDir, char* addr, char* token);"
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected exactly one original prototype, found {source.count(old)}")
+          path.write_text(source.replace(old, new, 1))
+          updated = path.read_text()
+          if updated.count(new) != 1:
+              raise SystemExit("Updated CGo prototype validation failed")
+          print(new)
+          PY
 
       - name: Set up Java
         uses: actions/setup-java@v4
