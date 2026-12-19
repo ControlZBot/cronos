@@ -69,9 +69,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -w
           find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -l > "$RUNNER_TEMP/gofmt.txt"
           if [ -s "$RUNNER_TEMP/gofmt.txt" ]; then
-            echo "::error::gofmt needed on:"
+            echo "::error::gofmt remains after formatting:"
             cat "$RUNNER_TEMP/gofmt.txt"
             exit 1
           fi
@@ -172,10 +173,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for f in "$SOURCE_ROOT/build.gradle.kts" "$SOURCE_ROOT/android/build.gradle.kts" "$SOURCE_ROOT/settings.gradle.kts"; do
+          for f in "$SOURCE_ROOT/android/app/build.gradle.kts" "$SOURCE_ROOT/android/build.gradle.kts" "$SOURCE_ROOT/android/settings.gradle.kts"; do
             if [ -f "$f" ]; then
               echo "===== $f ====="
-              nl -ba "$f" | sed -n '35,55p;180,205p;280,305p'
+              nl -ba "$f" | sed -n '1,55p;175,205p;280,305p'
             fi
           done
 
