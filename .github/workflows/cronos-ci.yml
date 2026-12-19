@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cronos-ci-\${{ github.ref }}
+  group: cronos-ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -37,7 +37,7 @@ jobs:
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
           WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
-          SOURCE_ROOT="\${WRAPPER%/android/gradlew}"
+          SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/web/package-lock.json"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: \${{ env.GO_VERSION }}
+          go-version: ${{ env.GO_VERSION }}
           cache: false
 
       - uses: actions/setup-node@v4
@@ -133,7 +133,7 @@ jobs:
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
           WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
-          SOURCE_ROOT="\${WRAPPER%/android/gradlew}"
+          SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*45' "$SOURCE_ROOT/android/app/build.gradle.kts"
@@ -149,16 +149,16 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: \${{ env.GO_VERSION }}
+          go-version: ${{ env.GO_VERSION }}
           cache: false
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;36.0.0 platform-tools ndk;\${{ env.NDK_VERSION }}"
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools ndk;${{ env.NDK_VERSION }}"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: \${{ github.ref != 'refs/heads/main' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Show toolchain
         shell: bash
@@ -217,8 +217,8 @@ jobs:
           name: android-reports
           path: |
             gradle.log
-            \${{ runner.temp }}/step21-source/**/android/app/build/reports/**
-            \${{ runner.temp }}/step21-source/**/android/app/build/test-results/**
+            ${{ runner.temp }}/step21-source/**/android/app/build/reports/**
+            ${{ runner.temp }}/step21-source/**/android/app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -227,6 +227,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cronos-debug-apk
-          path: \${{ runner.temp }}/step21-source/**/android/app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/step21-source/**/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
