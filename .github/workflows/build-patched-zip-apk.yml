@@ -137,8 +137,8 @@ jobs:
               raise SystemExit(f"Refusing to overwrite existing JNI C source: {c_path}")
           c_path.write_text(c_source)
           go_path.write_text(source)
-          if "JNI_OnLoad" in go_path.read_text():
-              raise SystemExit("JNI_OnLoad still exists in the Go file")
+          if "JNIEXPORT jint JNICALL JNI_OnLoad" in go_path.read_text():
+              raise SystemExit("JNI_OnLoad implementation still exists in the Go file")
           if "JNI_OnLoad" not in c_path.read_text():
               raise SystemExit("JNI_OnLoad missing from separate C source")
           print(f"Moved JNI implementation to {c_path}")
