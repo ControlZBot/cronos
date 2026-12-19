@@ -57,7 +57,7 @@ jobs:
           # The java.util imports above are intentional; the script replaces
           # fully-qualified call sites in the original Gradle file.
 
-      - name: Patch CGo exported JNI signatures
+      - name: Move JNI implementation out of CGo preamble
         working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
@@ -69,23 +69,84 @@ jobs:
             exit 1
           fi
           FILE="${JNI_FILES[0]}"
-          echo "Patching JNI source: $FILE"
           python3 - "$FILE" <<'PY'
           from pathlib import Path
+          import re
           import sys
 
-          path = Path(sys.argv[1])
-          source = path.read_text()
-          old = "int CognosStartDaemon(const char* dataDir, const char* addr, const char* token);"
-          new = "int CognosStartDaemon(char* dataDir, char* addr, char* token);"
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected exactly one original prototype, found {source.count(old)}")
-          path.write_text(source.replace(old, new, 1))
-          updated = path.read_text()
-          if updated.count(new) != 1:
-              raise SystemExit("Updated CGo prototype validation failed")
-          print(new)
+          go_path = Path(sys.argv[1])
+          source = go_path.read_text()
+          pattern = re.compile(r'/\\*\\n#cgo CFLAGS:.*?\\n\\*/\\nimport "C"', re.S)
+          matches = list(pattern.finditer(source))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one CGo preamble, found {len(matches)}")
+
+          c_source = r'''#include <jni.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include "_cgo_export.h"
+
+          static const char* getStr(JNIEnv* env, jstring s) {
+              if (s == NULL) return "";
+              return (*env)->GetStringUTFChars(env, s, NULL);
+          }
+          static void relStr(JNIEnv* env, jstring s, const char* p) {
+              if (s != NULL && p != NULL && *p != '\\0')
+                  (*env)->ReleaseStringUTFChars(env, s, p);
+          }
+
+          static jint cognos_start(JNIEnv* env, jclass clazz, jstring dataDir, jstring addr, jstring token) {
+              const char* d = getStr(env, dataDir);
+              const char* a = getStr(env, addr);
+              const char* t = getStr(env, token);
+              jint r = (jint)CognosStartDaemon((char*)d, (char*)a, (char*)t);
+              relStr(env, dataDir, d);
+              relStr(env, addr, a);
+              relStr(env, token, t);
+              return r;
+          }
+          static void cognos_stop(JNIEnv* env, jclass clazz) { CognosStopDaemon(); }
+          static jint cognos_running(JNIEnv* env, jclass clazz) { return (jint)CognosDaemonRunning(); }
+
+          static const JNINativeMethod cognos_methods[] = {
+              {"nativeStart", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", (void*)cognos_start},
+              {"nativeStop", "()V", (void*)cognos_stop},
+              {"nativeRunning", "()I", (void*)cognos_running},
+          };
+
+          JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
+              JNIEnv* env;
+              if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+              jclass cls = (*env)->FindClass(env, "com/cognos/data/daemon/NativeDaemon");
+              if (cls == NULL) return JNI_ERR;
+              if ((*env)->RegisterNatives(env, cls, cognos_methods, 3) != 0) return JNI_ERR;
+              return JNI_VERSION_1_6;
+          }
+          '''
+          preamble = '''/*
+          #cgo CFLAGS: -I${SRCDIR}
+          #include <stdlib.h>
+          int CognosStartDaemon(char* dataDir, char* addr, char* token);
+          void CognosStopDaemon(void);
+          int CognosDaemonRunning(void);
+          */
+          import "C"'''
+          source = source[:matches[0].start()] + preamble + source[matches[0].end():]
+          c_path = go_path.with_name("jni.c")
+          if c_path.exists():
+              raise SystemExit(f"Refusing to overwrite existing JNI C source: {c_path}")
+          c_path.write_text(c_source)
+          go_path.write_text(source)
+          if "JNI_OnLoad" in go_path.read_text():
+              raise SystemExit("JNI_OnLoad still exists in the Go CGo preamble")
+          if "JNI_OnLoad" not in c_path.read_text():
+              raise SystemExit("JNI_OnLoad missing from extracted C source")
+          print(f"Moved JNI implementation to {c_path}")
           PY
+          echo "CGo preamble now contains declarations only:"
+          sed -n '18,40p' "$FILE"
+          echo "Separate JNI implementation:"
+          grep -n 'JNI_OnLoad' "${FILE%/*}/jni.c"
 
       - name: Set up Java
         uses: actions/setup-java@v4
