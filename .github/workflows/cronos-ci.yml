@@ -210,6 +210,19 @@ jobs:
           PY
           grep -nE 'Base64|Properties|localSdkDir|ZipFile' "$SOURCE_ROOT/android/app/build.gradle.kts"
 
+      - name: Inspect Step 21 Kotlin and CGo declarations (diagnostic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt" "$SOURCE_ROOT/android/jni/jni.go"; do
+            echo "===== $f ====="
+            nl -ba "$f" | sed -n '1,150p'
+          done
+          echo "===== CognosStartDaemon references ====="
+          grep -RIn --include='*.go' --include='*.h' --include='*.c' 'CognosStartDaemon' "$SOURCE_ROOT" | head -100 || true
+          echo "===== CGo preamble around jni.go ====="
+          sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
+
       - name: Unit tests + lint + debug APK
         shell: bash
         run: |
