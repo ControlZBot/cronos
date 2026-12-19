@@ -37,7 +37,7 @@ jobs:
           test -f "$PROJECT_DIR/settings.gradle" -o -f "$PROJECT_DIR/settings.gradle.kts"
           test -f "$PROJECT_DIR/build.gradle" -o -f "$PROJECT_DIR/build.gradle.kts"
 
-      - name: Patch Kotlin DSL Base64 reference
+      - name: Patch Kotlin DSL Java utility references
         working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
@@ -45,10 +45,19 @@ jobs:
           FILE="app/build.gradle.kts"
           test -f "$FILE"
           grep -q 'java.util.Base64' "$FILE"
-          sed -i 's/java\.util\.Base64/Base64/g' "$FILE"
-          sed -i '1i import java.util.Base64' "$FILE"
-          echo "Patched Gradle Kotlin DSL Base64 reference:"
-          grep -n 'Base64' "$FILE"
+          grep -q 'java.util.Properties' "$FILE"
+          grep -q 'java.util.zip.ZipFile' "$FILE"
+          sed -i \
+            -e 's/java\\.util\\.Base64/Base64/g' \
+            -e 's/java\\.util\\.Properties/Properties/g' \
+            -e 's/java\\.util\\.zip\\.ZipFile/ZipFile/g' "$FILE"
+          sed -i '1i import java.util.zip.ZipFile\nimport java.util.Properties\nimport java.util.Base64' "$FILE"
+          echo "Patched Gradle Kotlin DSL imports:"
+          head -n 8 "$FILE"
+          if grep -n 'java.util\\.' "$FILE"; then
+            echo "::error::Unpatched java.util reference remains"
+            exit 1
+          fi
 
       - name: Set up Java
         uses: actions/setup-java@v4
