@@ -65,12 +65,10 @@ jobs:
           FILE="android/jni/jni.go"
           test -f "$FILE"
           # cgo's //export declarations use char*, not const char*.
-          # Keep the C prototypes byte-for-byte compatible with generated exports.
-          sed -i \
-            -e 's/int CognosStartDaemon(const char\* dataDir, const char\* addr, const char\* token);/int CognosStartDaemon(char* dataDir, char* addr, char* token);/' \
-            "$FILE"
+          # Limit the edit to the CognosStartDaemon prototype.
+          sed -i '/CognosStartDaemon/s/const char\*/char*/g' "$FILE"
           grep -n 'CognosStartDaemon' "$FILE"
-          grep -q 'int CognosStartDaemon(char\* dataDir, char\* addr, char\* token);' "$FILE"
+          grep -q 'int CognosStartDaemon(char* dataDir, char* addr, char* token);' "$FILE"
 
       - name: Set up Java
         uses: actions/setup-java@v4
