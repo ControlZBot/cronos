@@ -281,11 +281,12 @@ jobs:
           c_file = Path(sys.argv[2])
           source = go_file.read_text()
 
-          # A C function body in a cgo preamble is copied into multiple generated
-          # translation units whenever the file also uses //export.
+          # CGo duplicates preamble content in generated translation units
+          # when a file also contains //export directives. Move the function
+          # body into a normal C source file compiled exactly once.
           pattern = re.compile(
-              r"(?m)^[ \\t]*(?:JNIEXPORT[ \\t]+)?jint[ \\t]+"
-              r"(?:JNICALL[ \\t]+)?JNI_OnLoad[ \\t]*\\([^)]*\\)[ \\t]*\\{"
+              r"(?m)^[ \t]*(?:JNIEXPORT\s+)?jint\s+"
+              r"(?:JNICALL\s+)?JNI_OnLoad\s*\([^)]*\)\s*\{"
           )
           matches = list(pattern.finditer(source))
           if len(matches) != 1:
@@ -308,12 +309,12 @@ jobs:
 
           function = source[match.start():closing].strip()
           remainder = source[:match.start()] + source[closing:]
-          if "JNI_OnLoad" in remainder:
-              raise SystemExit("JNI_OnLoad reference remains; refusing ambiguous extraction")
+          if re.search(r"\bJNI_OnLoad\s*\(", remainder):
+              raise SystemExit("JNI_OnLoad definition/reference remains in jni.go; refusing ambiguous extraction")
 
-          c_file.write_text("#include <jni.h>\\n\\n" + function + "\\n")
+          c_file.write_text("#include <jni.h>\n\n" + function + "\n")
           go_file.write_text(remainder)
-          print(f"Moved JNI_OnLoad ({len(function)} bytes) into {c_file.name}; CGo preamble now contains declarations only.")
+          print(f"Moved JNI_OnLoad ({len(function)} bytes) into {c_file.name}.")
           PY
           echo "===== JNI_OnLoad definition after extraction ====="
           grep -RIn --include='*.go' --include='*.c' 'JNI_OnLoad' "$SOURCE_ROOT/android/jni"
