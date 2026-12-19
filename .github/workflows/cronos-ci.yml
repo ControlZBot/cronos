@@ -56,7 +56,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: false
 
       - name: Web build and TypeScript check
         shell: bash
@@ -168,6 +167,17 @@ jobs:
           java -version 2>&1 | head -1
           ls "$ANDROID_HOME/ndk"
           test -s "$SOURCE_ROOT/android/gradle/wrapper/gradle-wrapper.jar"
+
+      - name: Inspect Kotlin DSL utility references (diagnostic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in "$SOURCE_ROOT/build.gradle.kts" "$SOURCE_ROOT/android/build.gradle.kts" "$SOURCE_ROOT/settings.gradle.kts"; do
+            if [ -f "$f" ]; then
+              echo "===== $f ====="
+              nl -ba "$f" | sed -n '35,55p;180,205p;280,305p'
+            fi
+          done
 
       - name: Unit tests + lint + debug APK
         shell: bash
