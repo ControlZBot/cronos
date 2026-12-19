@@ -268,6 +268,57 @@ jobs:
           grep -nE 'ErrorRed|Danger' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt"
           grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
 
+      - name: Move JNI_OnLoad out of the CGo preamble (temporary extracted source only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/android/jni/jni.go" "$SOURCE_ROOT/android/jni/jni_onload.c" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          go_file = Path(sys.argv[1])
+          c_file = Path(sys.argv[2])
+          source = go_file.read_text()
+
+          # A C function body in a cgo preamble is copied into multiple generated
+          # translation units whenever the file also uses //export.
+          pattern = re.compile(
+              r"(?m)^[ \\t]*(?:JNIEXPORT[ \\t]+)?jint[ \\t]+"
+              r"(?:JNICALL[ \\t]+)?JNI_OnLoad[ \\t]*\\([^)]*\\)[ \\t]*\\{"
+          )
+          matches = list(pattern.finditer(source))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one JNI_OnLoad C definition in jni.go, found {len(matches)}")
+
+          match = matches[0]
+          opening = source.find("{", match.start(), match.end())
+          depth = 0
+          closing = None
+          for i in range(opening, len(source)):
+              if source[i] == "{":
+                  depth += 1
+              elif source[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = i + 1
+                      break
+          if closing is None:
+              raise SystemExit("JNI_OnLoad function has unbalanced braces")
+
+          function = source[match.start():closing].strip()
+          remainder = source[:match.start()] + source[closing:]
+          if "JNI_OnLoad" in remainder:
+              raise SystemExit("JNI_OnLoad reference remains; refusing ambiguous extraction")
+
+          c_file.write_text("#include <jni.h>\\n\\n" + function + "\\n")
+          go_file.write_text(remainder)
+          print(f"Moved JNI_OnLoad ({len(function)} bytes) into {c_file.name}; CGo preamble now contains declarations only.")
+          PY
+          echo "===== JNI_OnLoad definition after extraction ====="
+          grep -RIn --include='*.go' --include='*.c' 'JNI_OnLoad' "$SOURCE_ROOT/android/jni"
+          test -s "$SOURCE_ROOT/android/jni/jni_onload.c"
+
       - name: Unit tests + lint + debug APK
         shell: bash
         run: |
