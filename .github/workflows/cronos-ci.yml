@@ -223,6 +223,51 @@ jobs:
           echo "===== CGo preamble around jni.go ====="
           sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
 
+      - name: Apply Step 21 Kotlin and CGo compile fixes (temporary extracted source only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt" "$SOURCE_ROOT/android/jni/jni.go" <<'PY'
+          from pathlib import Path
+          import sys
+
+          theme = Path(sys.argv[1])
+          s = theme.read_text()
+          old = """    /** Semantic aliases: use these in UI instead of picking Green/Amber/ErrorRed ad hoc. */
+              val Success = Green
+              val Warning = Amber
+              val Danger = ErrorRed
+              val Blue = Color(0xFF5AC8FA)
+              val ErrorRed = Color(0xFFFF6B61)
+          """
+          new = """    val ErrorRed = Color(0xFFFF6B61)
+              /** Semantic aliases: use these in UI instead of picking Green/Amber/ErrorRed ad hoc. */
+              val Success = Green
+              val Warning = Amber
+              val Danger = ErrorRed
+              val Blue = Color(0xFF5AC8FA)
+          """
+          if s.count(old) != 1:
+              raise SystemExit(f"Theme.kt expected exactly one declaration block, found {s.count(old)}")
+          theme.write_text(s.replace(old, new))
+
+          jni = Path(sys.argv[2])
+          s = jni.read_text()
+          old_decl = "int CognosStartDaemon(const char* dataDir, const char* addr, const char* token);"
+          new_decl = "int CognosStartDaemon(char* dataDir, char* addr, char* token);"
+          if s.count(old_decl) != 1:
+              raise SystemExit(f"jni.go expected exactly one C declaration, found {s.count(old_decl)}")
+          s = s.replace(old_decl, new_decl)
+          old_call = "jint r = (jint)CognosStartDaemon(d, a, t);"
+          new_call = "jint r = (jint)CognosStartDaemon((char*)d, (char*)a, (char*)t);"
+          if s.count(old_call) != 1:
+              raise SystemExit(f"jni.go expected exactly one JNI call, found {s.count(old_call)}")
+          jni.write_text(s.replace(old_call, new_call))
+          print("Applied declaration-order and CGo signature fixes to extracted Step 21 source only.")
+          PY
+          grep -nE 'ErrorRed|Danger' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt"
+          grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
+
       - name: Unit tests + lint + debug APK
         shell: bash
         run: |
