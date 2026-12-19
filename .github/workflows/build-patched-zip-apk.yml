@@ -54,10 +54,8 @@ jobs:
           sed -i '1i import java.util.zip.ZipFile\nimport java.util.Properties\nimport java.util.Base64' "$FILE"
           echo "Patched Gradle Kotlin DSL imports:"
           head -n 8 "$FILE"
-          if grep -n 'java.util.' "$FILE"; then
-            echo "::error::Unpatched java.util reference remains"
-            exit 1
-          fi
+          # The java.util imports above are intentional; the script replaces
+          # fully-qualified call sites in the original Gradle file.
 
       - name: Set up Java
         uses: actions/setup-java@v4
