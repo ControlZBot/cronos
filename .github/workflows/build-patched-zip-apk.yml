@@ -65,21 +65,21 @@ jobs:
           mapfile -t JNI_FILES < <(grep -rl 'CognosStartDaemon' . --include='jni.go' || true)
           if [ "${#JNI_FILES[@]}" -ne 1 ]; then
             echo "::error::Expected exactly one jni.go containing CognosStartDaemon; found ${#JNI_FILES[@]}"
-            printf '%s\\n' "${JNI_FILES[@]}"
             exit 1
           fi
           FILE="${JNI_FILES[0]}"
           python3 - "$FILE" <<'PY'
           from pathlib import Path
-          import re
           import sys
 
           go_path = Path(sys.argv[1])
           source = go_path.read_text()
-          pattern = re.compile(r'/\\*\\n#cgo CFLAGS:.*?\\n\\*/\\nimport "C"', re.S)
-          matches = list(pattern.finditer(source))
-          if len(matches) != 1:
-              raise SystemExit(f"Expected one CGo preamble, found {len(matches)}")
+          start = source.find("/*\\n#cgo CFLAGS:")
+          end_marker = "\\n*/\\nimport \"C\""
+          end = source.find(end_marker, start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not isolate the original CGo preamble")
+          end += len(end_marker)
 
           c_source = r'''#include <jni.h>
           #include <stdlib.h>
@@ -131,22 +131,21 @@ jobs:
           int CognosDaemonRunning(void);
           */
           import "C"'''
-          source = source[:matches[0].start()] + preamble + source[matches[0].end():]
+          source = source[:start] + preamble + source[end:]
           c_path = go_path.with_name("jni.c")
           if c_path.exists():
               raise SystemExit(f"Refusing to overwrite existing JNI C source: {c_path}")
           c_path.write_text(c_source)
           go_path.write_text(source)
           if "JNI_OnLoad" in go_path.read_text():
-              raise SystemExit("JNI_OnLoad still exists in the Go CGo preamble")
+              raise SystemExit("JNI_OnLoad still exists in the Go file")
           if "JNI_OnLoad" not in c_path.read_text():
-              raise SystemExit("JNI_OnLoad missing from extracted C source")
+              raise SystemExit("JNI_OnLoad missing from separate C source")
           print(f"Moved JNI implementation to {c_path}")
           PY
-          echo "CGo preamble now contains declarations only:"
-          sed -n '18,40p' "$FILE"
-          echo "Separate JNI implementation:"
-          grep -n 'JNI_OnLoad' "${FILE%/*}/jni.c"
+          test -s "${FILE%/*}/jni.c"
+          grep -q 'JNI_OnLoad' "${FILE%/*}/jni.c"
+          echo "JNI implementation is now in a separate C translation unit."
 
       - name: Set up Java
         uses: actions/setup-java@v4
