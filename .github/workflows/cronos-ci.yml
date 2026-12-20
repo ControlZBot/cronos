@@ -531,7 +531,7 @@ jobs:
           tmp = archive.with_suffix(".zip.tmp")
           with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
               for p in sorted(root.rglob("*")):
-                  if p.is_file() and ".git" not in p.parts:
+                  if p.is_file() and not any(part in {".git", ".gradle", "build", "node_modules"} for part in p.parts):
                       z.write(p, Path(root.name) / p.relative_to(root))
           tmp.replace(archive)
 
