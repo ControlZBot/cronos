@@ -86,26 +86,46 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
-      - name: Require Gradle wrapper
-        working-directory: android
+      - name: Extract uploaded Step 26 source and build its APK
+        shell: bash
         run: |
-          chmod +x gradlew
-          test -f gradle/wrapper/gradle-wrapper.jar
-          test -f gradle/wrapper/gradle-wrapper.properties
-      - name: Android APK (debug-signed unless keystore secrets are set)
-        working-directory: android
+          set -euo pipefail
+          ARCHIVE="$GITHUB_WORKSPACE/cronos-source-2026-12-20.zip"
+          EXPECTED_BLOB_SHA="785705d94e958492e0a70034937ce90a3f5105bb"
+          test -s "$ARCHIVE"
+          ACTUAL_BLOB_SHA="$(git hash-object "$ARCHIVE")"
+          test "$ACTUAL_BLOB_SHA" = "$EXPECTED_BLOB_SHA" || { echo "::error::Uploaded Step 26 archive hash mismatch: $ACTUAL_BLOB_SHA"; exit 1; }
+          unzip -tq "$ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step26-apk-source"
+          unzip -oq "$ARCHIVE" -d "$RUNNER_TEMP/step26-apk-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step26-apk-source" -type f -path '*/android/gradlew' -print -quit)"
+          test -n "$WRAPPER"
+          SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          if [ ! -f "$SOURCE_ROOT/android/app/cronos-debug.jks" ] && [ -f "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" ]; then
+            base64 -d "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" > "$SOURCE_ROOT/android/app/cronos-debug.jks"
+          fi
+          test -f "$SOURCE_ROOT/android/gradle/wrapper/gradle-wrapper.jar"
+          test -f "$SOURCE_ROOT/android/gradle/wrapper/gradle-wrapper.properties"
+          chmod +x "$SOURCE_ROOT/android/gradlew"
+          echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
+          echo "APK source root: $SOURCE_ROOT"
+          echo "APK source archive blob: $ACTUAL_BLOB_SHA"
+      - name: Android APK (Step 26 uploaded source)
+        shell: bash
         env:
           COGNOS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 && 'keystore.jks' || '' }}
           COGNOS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           COGNOS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           COGNOS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
+          set -euo pipefail
+          cd "$SOURCE_ROOT/android"
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
             ./gradlew :app:assembleRelease --stacktrace
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
-            echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK"
+            echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded Step 26 source"
             ./gradlew :app:assembleDebug --stacktrace
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
