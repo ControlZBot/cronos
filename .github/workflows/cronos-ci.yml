@@ -125,6 +125,8 @@ jobs:
           }
           GO
           gofmt -w "$SOURCE_ROOT/internal/infer/ci_diagnostic_test.go"
+          cd "$SOURCE_ROOT"
+          go test -tags sqlite_fts5 -run TestCIDiagnoseBudgetInputs -count=1 -v ./internal/infer
 
       - name: go test
         shell: bash
