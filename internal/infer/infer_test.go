@@ -152,8 +152,14 @@ func TestModeAndThermalPolicy(t *testing.T) {
 		t.Fatalf("thermal note missing: %v", notes)
 	}
 	r.ThermalMaxC = 40
+	providers, err := db.ListProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	capTok, capName := r.providerContextCap()
+	t.Logf("cool diagnostic: mode=%q providers=%+v cap=%d capProvider=%q multiplier=%v", r.Mode(), providers, capTok, capName, func() float64 { m, _ := r.BudgetMultiplier(); return m }())
 	if budget, _ := r.EffectiveBudget(4000); budget != 4000 {
-		t.Fatalf("cool budget=%d want 4000", budget)
+		t.Fatalf("cool budget=%d want 4000; context cap=%d provider=%q providers=%+v", budget, capTok, capName, providers)
 	}
 }
 
