@@ -17,8 +17,8 @@ env:
   GO_VERSION: "1.24.13"
   NDK_VERSION: "27.2.12479018"
   EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
-  SOURCE_ARCHIVE: "cronos-step26-full-source.zip"
-  EXPECTED_SOURCE_BLOB_SHA: "7798960b683c831ba354183653f894ec1e25c563"
+  SOURCE_ARCHIVE: "cronos-source-2026-12-20.zip"
+  EXPECTED_SOURCE_BLOB_SHA: "785705d94e958492e0a70034937ce90a3f5105bb"
 
 jobs:
   go-and-web:
@@ -129,6 +129,7 @@ jobs:
           go test -tags sqlite_fts5 -run TestCIDiagnoseBudgetInputs -count=1 -v ./internal/infer
 
       - name: Correct stale context-budget test expectation in extracted Step 26 source
+        if: false
         shell: bash
         run: |
           set -euo pipefail
@@ -245,6 +246,7 @@ jobs:
           done
 
       - name: Apply Kotlin DSL compatibility fixes (temporary extracted source only)
+        if: false
         shell: bash
         run: |
           set -euo pipefail
@@ -288,6 +290,7 @@ jobs:
           sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
 
       - name: Apply Step 26 Kotlin and CGo compile fixes (temporary extracted source only)
+        if: false
         shell: bash
         run: |
           set -euo pipefail
@@ -333,6 +336,7 @@ jobs:
           grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
 
       - name: Move JNI_OnLoad out of the CGo preamble (temporary extracted source only)
+        if: false
         shell: bash
         run: |
           set -euo pipefail
@@ -495,6 +499,7 @@ jobs:
           retention-days: 14
 
       - name: Commit corrected Step 26 source archive and verify it cleanly
+        if: false
         if: success()
         shell: bash
         env:
