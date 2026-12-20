@@ -40,6 +40,10 @@ jobs:
           unzip -Z1 "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" | sed -n '1,100p'
           mkdir -p "$RUNNER_TEMP/step26-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
+          # The uploaded source stores its debug signing key as base64 text.
+          if [ ! -f "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks" ] && [ -f "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks.b64" ]; then
+            base64 -d "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks.b64" > "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks"
+          fi
           WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
           if [ -z "$WRAPPER" ]; then
             echo "::error::Uploaded ZIP has no */android/gradlew"
@@ -206,6 +210,10 @@ jobs:
           unzip -Z1 "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" | sed -n '1,100p'
           mkdir -p "$RUNNER_TEMP/step26-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
+          # The uploaded source stores its debug signing key as base64 text.
+          if [ ! -f "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks" ] && [ -f "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks.b64" ]; then
+            base64 -d "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks.b64" > "$RUNNER_TEMP/step26-source/cronos/android/app/cronos-debug.jks"
+          fi
           WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
           if [ -z "$WRAPPER" ]; then
             echo "::error::Uploaded ZIP has no */android/gradlew"
