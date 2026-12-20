@@ -500,7 +500,6 @@ jobs:
 
       - name: Commit corrected Step 26 source archive and verify it cleanly
         if: false
-        if: success()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
