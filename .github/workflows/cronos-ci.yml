@@ -312,7 +312,41 @@ jobs:
           if pattern.search(remainder):
               raise SystemExit("JNI_OnLoad C definition remains in jni.go after extraction")
 
-          c_file.write_text("#include <jni.h>\n\n" + function + "\n")
+          bridge = """#include <jni.h>
+          #include "_cgo_export.h"
+
+          static const char* getStr(JNIEnv* env, jstring value) {
+              if (value == NULL) return "";
+              return (*env)->GetStringUTFChars(env, value, NULL);
+          }
+
+          static void relStr(JNIEnv* env, jstring value, const char* text) {
+              if (value != NULL && text != NULL && *text != '\\0')
+                  (*env)->ReleaseStringUTFChars(env, value, text);
+          }
+
+          static jint cognos_start(JNIEnv* env, jclass clazz, jstring dataDir, jstring addr, jstring token) {
+              const char* d = getStr(env, dataDir);
+              const char* a = getStr(env, addr);
+              const char* t = getStr(env, token);
+              jint result = (jint)CognosStartDaemon((char*)d, (char*)a, (char*)t);
+              relStr(env, dataDir, d);
+              relStr(env, addr, a);
+              relStr(env, token, t);
+              return result;
+          }
+
+          static void cognos_stop(JNIEnv* env, jclass clazz) { CognosStopDaemon(); }
+          static jint cognos_running(JNIEnv* env, jclass clazz) { return (jint)CognosDaemonRunning(); }
+
+          static const JNINativeMethod cognos_methods[] = {
+              {"nativeStart", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", (void*)cognos_start},
+              {"nativeStop", "()V", (void*)cognos_stop},
+              {"nativeRunning", "()I", (void*)cognos_running},
+          };
+
+          """
+          c_file.write_text(bridge + function + "\\n")
           go_file.write_text(remainder)
           print(f"Moved JNI_OnLoad ({len(function)} bytes) into {c_file.name}.")
           PY
