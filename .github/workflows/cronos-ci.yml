@@ -314,8 +314,8 @@ jobs:
           # Leaving their static definitions in the CGo preamble causes
           # duplicate definitions when CGo emits multiple translation units.
           bridge_pattern = re.compile(
-              r"(?s)\\n[ \\t]*static const char\\* getStr\\s*\\(.*?"
-              r"static const JNINativeMethod cognos_methods\\[\\]\\s*=\\s*\\{.*?\\};"
+              r"(?s)\n[ \t]*static const char\* getStr\s*\(.*?"
+              r"static const JNINativeMethod cognos_methods\[\]\s*=\s*\{.*?\};"
           )
           remainder, removed = bridge_pattern.subn("", remainder, count=1)
           if removed != 1:
