@@ -36,15 +36,25 @@ jobs:
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
           test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 26 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          echo "===== Uploaded archive entries ====="
+          unzip -Z1 "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" | sed -n '1,100p'
           mkdir -p "$RUNNER_TEMP/step26-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
           WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
-          test -n "$WRAPPER"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::Uploaded ZIP has no */android/gradlew"
+            find "$RUNNER_TEMP/step26-source" -maxdepth 7 -type f -name gradlew -print | head -30 || true
+            exit 1
+          fi
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
-          test -f "$SOURCE_ROOT/go.mod"
-          test -f "$SOURCE_ROOT/web/package-lock.json"
-          test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
-          grep -Eq '^go 1\.24\.13$' "$SOURCE_ROOT/go.mod"
+          for required in go.mod web/package-lock.json android/app/cronos-debug.jks android/app/build.gradle.kts; do
+            if [ ! -f "$SOURCE_ROOT/$required" ]; then
+              echo "::error::Missing required path: $SOURCE_ROOT/$required"
+              find "$SOURCE_ROOT" -maxdepth 3 -type f | head -100 || true
+              exit 1
+            fi
+          done
+          grep -Eq '^go 1\\.24\\.13$' "$SOURCE_ROOT/go.mod"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
@@ -192,13 +202,25 @@ jobs:
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
           test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 26 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          echo "===== Uploaded archive entries ====="
+          unzip -Z1 "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" | sed -n '1,100p'
           mkdir -p "$RUNNER_TEMP/step26-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
           WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
-          test -n "$WRAPPER"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::Uploaded ZIP has no */android/gradlew"
+            find "$RUNNER_TEMP/step26-source" -maxdepth 7 -type f -name gradlew -print | head -30 || true
+            exit 1
+          fi
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
-          test -f "$SOURCE_ROOT/go.mod"
-          test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
+          for required in go.mod web/package-lock.json android/app/cronos-debug.jks android/app/build.gradle.kts; do
+            if [ ! -f "$SOURCE_ROOT/$required" ]; then
+              echo "::error::Missing required path: $SOURCE_ROOT/$required"
+              find "$SOURCE_ROOT" -maxdepth 3 -type f | head -100 || true
+              exit 1
+            fi
+          done
+          grep -Eq '^go 1\\.24\\.13$' "$SOURCE_ROOT/go.mod"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
