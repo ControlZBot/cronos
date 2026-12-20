@@ -309,8 +309,8 @@ jobs:
 
           function = source[match.start():closing].strip()
           remainder = source[:match.start()] + source[closing:]
-          if re.search(r"\bJNI_OnLoad\s*\(", remainder):
-              raise SystemExit("JNI_OnLoad definition/reference remains in jni.go; refusing ambiguous extraction")
+          if pattern.search(remainder):
+              raise SystemExit("JNI_OnLoad C definition remains in jni.go after extraction")
 
           c_file.write_text("#include <jni.h>\n\n" + function + "\n")
           go_file.write_text(remainder)
