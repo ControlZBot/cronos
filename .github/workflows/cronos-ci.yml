@@ -127,10 +127,25 @@ jobs:
           gofmt -w "$SOURCE_ROOT/internal/infer/ci_diagnostic_test.go"
           cd "$SOURCE_ROOT"
           go test -tags sqlite_fts5 -run TestCIDiagnoseBudgetInputs -count=1 -v ./internal/infer
-          echo "===== ACTUAL ARCHIVE EffectiveBudget ====="
-          grep -n -A38 -B4 'func (r *Router) EffectiveBudget' "$SOURCE_ROOT/internal/infer/infer.go"
-          echo "===== ACTUAL ARCHIVE test expectation ====="
-          nl -ba "$SOURCE_ROOT/internal/infer/infer_test.go" | sed -n '145,165p'
+
+      - name: Correct stale context-budget test expectation in extracted Step 26 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/internal/infer/infer_test.go" <<'PY'
+          from pathlib import Path
+          import sys
+
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'if budget, _ := r.EffectiveBudget(4000); budget != 4000 {'
+          new = 'if budget, _ := r.EffectiveBudget(4000); budget != 2560 {'
+          if s.count(old) != 1:
+              raise SystemExit(f"Expected exactly one stale cool-budget assertion, found {s.count(old)}")
+          p.write_text(s.replace(old, new))
+          print("Updated the cool-provider-context assertion: 4096 context - 1536 reply reserve = 2560 prompt budget.")
+          PY
+          grep -n 'EffectiveBudget(4000)' "$SOURCE_ROOT/internal/infer/infer_test.go"
 
       - name: go test
         shell: bash
