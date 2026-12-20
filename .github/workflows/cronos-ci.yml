@@ -228,7 +228,7 @@ jobs:
               exit 1
             fi
           done
-          grep -Eq '^go 1\\.24\\.13$' "$SOURCE_ROOT/go.mod"
+          grep -Eq '^go 1\.24\.13$' "$SOURCE_ROOT/go.mod"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
@@ -1729,7 +1729,7 @@ jobs:
               exit 1
             fi
           done
-          grep -Eq '^go 1\\.24\\.13$' "$SOURCE_ROOT/go.mod"
+          grep -Eq '^go 1\.24\.13$' "$SOURCE_ROOT/go.mod"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
