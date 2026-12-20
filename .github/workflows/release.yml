@@ -133,9 +133,9 @@ jobs:
         run: |
           mkdir -p dist-apk
           if [ "$APK_KIND" = "release" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk dist-apk/cognos-android-release.apk
+            cp "$SOURCE_ROOT/android/app/build/outputs/apk/release/app-release.apk" dist-apk/cognos-android-release.apk
           else
-            cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/cognos-android-debug.apk
+            cp "$SOURCE_ROOT/android/app/build/outputs/apk/debug/app-debug.apk" dist-apk/cognos-android-debug.apk
           fi
           sha256sum dist-apk/*.apk > dist-apk/SHA256SUMS.txt
       - name: Upload APK artifact
