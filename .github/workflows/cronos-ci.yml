@@ -368,13 +368,15 @@ jobs:
           };
 
           """
-          c_file.write_text(bridge + function + "\\n")
+          c_file.write_text(bridge + function + "\n")
           go_file.write_text(remainder)
           print(f"Moved JNI_OnLoad ({len(function)} bytes) into {c_file.name}.")
           PY
           echo "===== JNI_OnLoad definition after extraction ====="
           grep -RIn --include='*.go' --include='*.c' 'JNI_OnLoad' "$SOURCE_ROOT/android/jni"
           test -s "$SOURCE_ROOT/android/jni/jni_onload.c"
+          echo "===== Generated JNI C source ====="
+          nl -ba "$SOURCE_ROOT/android/jni/jni_onload.c"
 
       - name: Unit tests + lint + debug APK
         shell: bash
