@@ -18,6 +18,7 @@ env:
   NDK_VERSION: "27.2.12479018"
   EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
   SOURCE_ARCHIVE: "cronos-step21-source.zip"
+  EXPECTED_SOURCE_BLOB_SHA: "301e5f21e74f0930f2112bd6f7caeefbbbcaf4f6"
 
 jobs:
   go-and-web:
@@ -32,6 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 21 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           mkdir -p "$RUNNER_TEMP/step21-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
@@ -69,7 +72,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -w
           find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -l > "$RUNNER_TEMP/gofmt.txt"
           if [ -s "$RUNNER_TEMP/gofmt.txt" ]; then
             echo "::error::gofmt remains after formatting:"
