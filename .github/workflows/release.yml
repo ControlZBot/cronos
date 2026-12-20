@@ -117,13 +117,13 @@ jobs:
           import sys
           p = Path(sys.argv[1])
           s = p.read_text()
-          imports = "import java.util.Base64\\nimport java.util.Properties\\nimport java.util.zip.ZipFile\\n\\n"
+          imports = chr(10).join(["import java.util.Base64", "import java.util.Properties", "import java.util.zip.ZipFile", "", ""])
           if not s.startswith("import java.util.Base64"):
               s = imports + s
           s = s.replace("java.util.Base64.getMimeDecoder()", "Base64.getMimeDecoder()")
           s = s.replace("java.util.Properties()", "Properties()")
           s = s.replace("java.util.zip.ZipFile(apk)", "ZipFile(apk)")
-          s = s.replace('props.getProperty("sdk.dir")?.let { if (File(it).isDirectory) return File(it) }', 'val sdkDir = props.getProperty("sdk.dir")\\n        if (sdkDir != null && File(sdkDir).isDirectory) return File(sdkDir)')
+          s = s.replace('props.getProperty("sdk.dir")?.let { if (File(it).isDirectory) return File(it) }', "val sdkDir = props.getProperty(\"sdk.dir\")" + chr(10) + "        if (sdkDir != null && File(sdkDir).isDirectory) return File(sdkDir)")
           p.write_text(s)
           PY
           echo "Applied CI-only Kotlin DSL JDK import fix to extracted source."
