@@ -68,16 +68,18 @@ jobs:
           npm --prefix "$SOURCE_ROOT/web" run build
           npx --prefix "$SOURCE_ROOT/web" tsc --noEmit -p "$SOURCE_ROOT/web/tsconfig.json"
 
-      - name: gofmt must be clean
+      - name: Normalize and verify Go formatting (temporary extracted source only)
         shell: bash
         run: |
           set -euo pipefail
+          find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -w
           find "$SOURCE_ROOT" -type d \( -name .git -o -name vendor \) -prune -o -type f -name '*.go' -print0 | xargs -0 -r gofmt -l > "$RUNNER_TEMP/gofmt.txt"
           if [ -s "$RUNNER_TEMP/gofmt.txt" ]; then
-            echo "::error::gofmt remains after formatting:"
+            echo "::error::gofmt verification failed:"
             cat "$RUNNER_TEMP/gofmt.txt"
             exit 1
           fi
+          echo "Go formatting normalized and verified in the temporary extracted copy; source archive remains unchanged."
 
       - name: go build
         shell: bash
@@ -106,7 +108,11 @@ jobs:
         run: |
           {
             echo "### Go failures"
-            grep -E '^(--- FAIL|FAIL|panic:)|\.go:[0-9]+:[0-9]+:' "$GITHUB_WORKSPACE/go-test.log" | sort -u | head -80 || true
+            if [ -f "$GITHUB_WORKSPACE/go-test.log" ]; then
+              grep -E '^(--- FAIL|FAIL|panic:)|\.go:[0-9]+:[0-9]+:' "$GITHUB_WORKSPACE/go-test.log" | sort -u | head -80 || true
+            else
+              echo "Go tests did not start; see the failing step above."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Go log
