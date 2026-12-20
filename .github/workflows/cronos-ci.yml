@@ -130,6 +130,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
+          ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 21 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           mkdir -p "$RUNNER_TEMP/step21-source"
           unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
