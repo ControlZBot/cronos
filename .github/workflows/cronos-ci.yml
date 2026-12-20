@@ -127,6 +127,10 @@ jobs:
           gofmt -w "$SOURCE_ROOT/internal/infer/ci_diagnostic_test.go"
           cd "$SOURCE_ROOT"
           go test -tags sqlite_fts5 -run TestCIDiagnoseBudgetInputs -count=1 -v ./internal/infer
+          echo "===== ACTUAL ARCHIVE EffectiveBudget ====="
+          grep -n -A38 -B4 'func (r *Router) EffectiveBudget' "$SOURCE_ROOT/internal/infer/infer.go"
+          echo "===== ACTUAL ARCHIVE test expectation ====="
+          nl -ba "$SOURCE_ROOT/internal/infer/infer_test.go" | sed -n '145,165p'
 
       - name: go test
         shell: bash
