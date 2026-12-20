@@ -17,30 +17,41 @@ env:
   GO_VERSION: "1.24.13"
   NDK_VERSION: "27.2.12479018"
   EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
-  SOURCE_ARCHIVE: "cronos-step23-source.zip"
+  SOURCE_ARCHIVE: "cronos-step25-source.zip"
+  PATCH_ARCHIVE: "cronos-step25-patch.zip"
   EXPECTED_SOURCE_BLOB_SHA: "3365a8f79729daac7db0e8796faed02493c87e75"
+  EXPECTED_PATCH_BLOB_SHA: "56ff914394e456dbc96d5157c850afb9ce41857e"
 
 jobs:
   go-and-web:
-    name: Web + Go (Step 23 source)
+    name: Web + Go (Step 25 source)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 23 source
+      - name: Extract and validate exact Step 25 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 23 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 25 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step23-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step23-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step23-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step25-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step25-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step25-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          test -s "$GITHUB_WORKSPACE/$PATCH_ARCHIVE"
+          ACTUAL_PATCH_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$PATCH_ARCHIVE")"
+          test "$ACTUAL_PATCH_BLOB_SHA" = "$EXPECTED_PATCH_BLOB_SHA" || { echo "::error::Step 25 patch archive hash mismatch: $ACTUAL_PATCH_BLOB_SHA"; exit 1; }
+          unzip -tq "$GITHUB_WORKSPACE/$PATCH_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step25-patch"
+          unzip -oq "$GITHUB_WORKSPACE/$PATCH_ARCHIVE" -d "$RUNNER_TEMP/step25-patch"
+          test -d "$RUNNER_TEMP/step25-patch/cronos"
+          cp -a "$RUNNER_TEMP/step25-patch/cronos/." "$SOURCE_ROOT/"
+          echo "Applied exact Step 25 patch to the Step 23 base source."
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/web/package-lock.json"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
@@ -51,7 +62,7 @@ jobs:
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
-          echo "Validated Step 23 source root: $SOURCE_ROOT"
+          echo "Validated Step 25 source root: $SOURCE_ROOT"
 
       - uses: actions/setup-go@v5
         with:
@@ -127,25 +138,34 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android (tests + lint + Step 23 APK with daemon)
+    name: Android (tests + lint + Step 25 APK with daemon)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 23 source
+      - name: Extract and validate exact Step 25 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 23 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 25 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step23-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step23-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step23-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step25-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step25-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step25-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          test -s "$GITHUB_WORKSPACE/$PATCH_ARCHIVE"
+          ACTUAL_PATCH_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$PATCH_ARCHIVE")"
+          test "$ACTUAL_PATCH_BLOB_SHA" = "$EXPECTED_PATCH_BLOB_SHA" || { echo "::error::Step 25 patch archive hash mismatch: $ACTUAL_PATCH_BLOB_SHA"; exit 1; }
+          unzip -tq "$GITHUB_WORKSPACE/$PATCH_ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/step25-patch"
+          unzip -oq "$GITHUB_WORKSPACE/$PATCH_ARCHIVE" -d "$RUNNER_TEMP/step25-patch"
+          test -d "$RUNNER_TEMP/step25-patch/cronos"
+          cp -a "$RUNNER_TEMP/step25-patch/cronos/." "$SOURCE_ROOT/"
+          echo "Applied exact Step 25 patch to the Step 23 base source."
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
           grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
@@ -224,7 +244,7 @@ jobs:
           PY
           grep -nE 'Base64|Properties|localSdkDir|ZipFile' "$SOURCE_ROOT/android/app/build.gradle.kts"
 
-      - name: Inspect Step 23 Kotlin and CGo declarations (diagnostic)
+      - name: Inspect Step 25 Kotlin and CGo declarations (diagnostic)
         shell: bash
         run: |
           set -euo pipefail
@@ -237,7 +257,7 @@ jobs:
           echo "===== CGo preamble around jni.go ====="
           sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
 
-      - name: Apply Step 23 Kotlin and CGo compile fixes (temporary extracted source only)
+      - name: Apply Step 25 Kotlin and CGo compile fixes (temporary extracted source only)
         shell: bash
         run: |
           set -euo pipefail
@@ -277,7 +297,7 @@ jobs:
           if s.count(old_call) != 1:
               raise SystemExit(f"jni.go expected exactly one JNI call, found {s.count(old_call)}")
           jni.write_text(s.replace(old_call, new_call))
-          print("Applied declaration-order and CGo signature fixes to extracted Step 23 source only.")
+          print("Applied declaration-order and CGo signature fixes to extracted Step 25 source only.")
           PY
           grep -nE 'ErrorRed|Danger' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt"
           grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
@@ -430,8 +450,8 @@ jobs:
           name: android-reports
           path: |
             gradle.log
-            ${{ runner.temp }}/step23-source/**/android/app/build/reports/**
-            ${{ runner.temp }}/step23-source/**/android/app/build/test-results/**
+            ${{ runner.temp }}/step25-source/**/android/app/build/reports/**
+            ${{ runner.temp }}/step25-source/**/android/app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -440,6 +460,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cronos-debug-apk
-          path: ${{ runner.temp }}/step23-source/**/android/app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/step25-source/**/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
