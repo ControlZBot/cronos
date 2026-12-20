@@ -97,6 +97,35 @@ jobs:
           cd "$SOURCE_ROOT"
           go vet -tags sqlite_fts5 ./...
 
+      - name: Diagnose Step 26 budget inputs (temporary extracted source)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$SOURCE_ROOT/internal/infer/ci_diagnostic_test.go" <<'GO'
+          package infer
+          import (
+            "path/filepath"
+            "testing"
+            "cognos/internal/store"
+          )
+          func TestCIDiagnoseBudgetInputs(t *testing.T) {
+            db, err := store.Open(filepath.Join(t.TempDir(), "ci-diagnostic.db"))
+            if err != nil { t.Fatal(err) }
+            defer db.SQL().Close()
+            for i, p := range []store.Provider{
+              {Name:"local1", Kind:"local", BaseURL:"http://127.0.0.1:9999/v1", Models:[]string{"stub-1"}, Roles:[]string{"chat"}, Enabled:true, Priority:1, ContextTokens:4096},
+              {Name:"cloud1", Kind:"cloud", BaseURL:"https://example.invalid/v1", Models:[]string{"stub-1"}, Roles:[]string{"chat"}, Enabled:true, Priority:2, ContextTokens:4096},
+            } { if _, err := db.UpsertProvider(p); err != nil { t.Fatalf("seed %d: %v", i, err) } }
+            r := &Router{DB:db, ModeOverride:"local_only", HasThermal:true, ThermalMaxC:40}
+            ps, err := db.ListProviders(); if err != nil { t.Fatal(err) }
+            cap, name := r.providerContextCap()
+            mult, notes := r.BudgetMultiplier()
+            got, budgetNotes := r.EffectiveBudget(4000)
+            t.Logf("CI DIAGNOSTIC providers=%+v selected=%+v cap=%d capProvider=%q multiplier=%v thermal=%v mode=%q budget=%d budgetNotes=%v notes=%v", ps, r.ProvidersFor(RoleChat), cap, name, mult, r.ThermalMaxC, r.Mode(), got, budgetNotes, notes)
+          }
+          GO
+          gofmt -w "$SOURCE_ROOT/internal/infer/ci_diagnostic_test.go"
+
       - name: go test
         shell: bash
         run: |
