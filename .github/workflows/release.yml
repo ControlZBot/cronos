@@ -110,6 +110,23 @@ jobs:
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
           echo "APK source root: $SOURCE_ROOT"
           echo "APK source archive blob: $ACTUAL_BLOB_SHA"
+          # Kotlin DSL exposes a Gradle "java" extension that shadows the java package.
+          # Import JDK types explicitly and avoid non-local return inside let.
+          python3 - "$SOURCE_ROOT/android/app/build.gradle.kts" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          imports = "import java.util.Base64\\nimport java.util.Properties\\nimport java.util.zip.ZipFile\\n\\n"
+          if not s.startswith("import java.util.Base64"):
+              s = imports + s
+          s = s.replace("java.util.Base64.getMimeDecoder()", "Base64.getMimeDecoder()")
+          s = s.replace("java.util.Properties()", "Properties()")
+          s = s.replace("java.util.zip.ZipFile(apk)", "ZipFile(apk)")
+          s = s.replace('props.getProperty("sdk.dir")?.let { if (File(it).isDirectory) return File(it) }', 'val sdkDir = props.getProperty("sdk.dir")\\n        if (sdkDir != null && File(sdkDir).isDirectory) return File(sdkDir)')
+          p.write_text(s)
+          PY
+          echo "Applied CI-only Kotlin DSL JDK import fix to extracted source."
           echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
       - name: Android APK (Step 26 uploaded source)
