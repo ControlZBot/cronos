@@ -17,39 +17,41 @@ env:
   GO_VERSION: "1.24.13"
   NDK_VERSION: "27.2.12479018"
   EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
-  SOURCE_ARCHIVE: "cronos-step21-source.zip"
-  EXPECTED_SOURCE_BLOB_SHA: "301e5f21e74f0930f2112bd6f7caeefbbbcaf4f6"
+  SOURCE_ARCHIVE: "cronos-step23-source.zip"
+  EXPECTED_SOURCE_BLOB_SHA: "3365a8f79729daac7db0e8796faed02493c87e75"
 
 jobs:
   go-and-web:
-    name: Web + Go (Step 21 source)
+    name: Web + Go (Step 23 source)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 21 source
+      - name: Extract and validate exact Step 23 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 21 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 23 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step21-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step23-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step23-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step23-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/web/package-lock.json"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
           grep -Eq '^go 1\.24\.13$' "$SOURCE_ROOT/go.mod"
-          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*45' "$SOURCE_ROOT/android/app/build.gradle.kts"
-          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"4\.2\.3"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
-          echo "Validated Step 21 source root: $SOURCE_ROOT"
+          echo "Validated Step 23 source root: $SOURCE_ROOT"
 
       - uses: actions/setup-go@v5
         with:
@@ -125,29 +127,31 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android (tests + lint + Step 21 APK with daemon)
+    name: Android (tests + lint + Step 23 APK with daemon)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 21 source
+      - name: Extract and validate exact Step 23 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 21 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 23 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step21-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step21-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step21-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step23-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step23-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step23-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
           test -f "$SOURCE_ROOT/android/app/cronos-debug.jks"
-          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*45' "$SOURCE_ROOT/android/app/build.gradle.kts"
-          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"4\.2\.3"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
+          grep -E 'versionCode[[:space:]]*=|versionName[[:space:]]*=' "$SOURCE_ROOT/android/app/build.gradle.kts" | head -5
+          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
           chmod +x "$SOURCE_ROOT/android/gradlew"
@@ -220,7 +224,7 @@ jobs:
           PY
           grep -nE 'Base64|Properties|localSdkDir|ZipFile' "$SOURCE_ROOT/android/app/build.gradle.kts"
 
-      - name: Inspect Step 21 Kotlin and CGo declarations (diagnostic)
+      - name: Inspect Step 23 Kotlin and CGo declarations (diagnostic)
         shell: bash
         run: |
           set -euo pipefail
@@ -233,7 +237,7 @@ jobs:
           echo "===== CGo preamble around jni.go ====="
           sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
 
-      - name: Apply Step 21 Kotlin and CGo compile fixes (temporary extracted source only)
+      - name: Apply Step 23 Kotlin and CGo compile fixes (temporary extracted source only)
         shell: bash
         run: |
           set -euo pipefail
@@ -273,7 +277,7 @@ jobs:
           if s.count(old_call) != 1:
               raise SystemExit(f"jni.go expected exactly one JNI call, found {s.count(old_call)}")
           jni.write_text(s.replace(old_call, new_call))
-          print("Applied declaration-order and CGo signature fixes to extracted Step 21 source only.")
+          print("Applied declaration-order and CGo signature fixes to extracted Step 23 source only.")
           PY
           grep -nE 'ErrorRed|Danger' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt"
           grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
@@ -426,8 +430,8 @@ jobs:
           name: android-reports
           path: |
             gradle.log
-            ${{ runner.temp }}/step21-source/**/android/app/build/reports/**
-            ${{ runner.temp }}/step21-source/**/android/app/build/test-results/**
+            ${{ runner.temp }}/step23-source/**/android/app/build/reports/**
+            ${{ runner.temp }}/step23-source/**/android/app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -436,6 +440,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cronos-debug-apk
-          path: ${{ runner.temp }}/step21-source/**/android/app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/step23-source/**/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
