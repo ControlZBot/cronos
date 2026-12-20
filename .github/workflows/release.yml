@@ -110,6 +110,8 @@ jobs:
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
           echo "APK source root: $SOURCE_ROOT"
           echo "APK source archive blob: $ACTUAL_BLOB_SHA"
+          echo "=== Gradle Kotlin DSL diagnostic ==="
+          nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
       - name: Android APK (Step 26 uploaded source)
         shell: bash
         env:
