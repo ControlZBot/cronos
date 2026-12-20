@@ -17,28 +17,28 @@ env:
   GO_VERSION: "1.24.13"
   NDK_VERSION: "27.2.12479018"
   EXPECTED_SIGNER_SHA256: "627fe7796bfd02b340d5990b6c941ff531ddd5fb43bd693dec9e91478eac6ce5"
-  SOURCE_ARCHIVE: "cronos-step25-full-source.zip"
-  EXPECTED_SOURCE_BLOB_SHA: "cf103afd3574c8d3366d4367a9cb29591b5d254e"
+  SOURCE_ARCHIVE: "cronos-step26-full-source.zip"
+  EXPECTED_SOURCE_BLOB_SHA: "7798960b683c831ba354183653f894ec1e25c563"
 
 jobs:
   go-and-web:
-    name: Web + Go (Step 25 source)
+    name: Web + Go (Step 26 source)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 25 source
+      - name: Extract and validate exact Step 26 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 25 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 26 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step25-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step25-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step25-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step26-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
@@ -51,7 +51,7 @@ jobs:
           grep -Eq 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$SOURCE_ROOT/android/app/build.gradle.kts"
           grep -q 'buildCognosDaemon' "$SOURCE_ROOT/android/app/build.gradle.kts"
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
-          echo "Validated Step 25 source root: $SOURCE_ROOT"
+          echo "Validated Step 26 source root: $SOURCE_ROOT"
 
       - uses: actions/setup-go@v5
         with:
@@ -127,23 +127,23 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android (tests + lint + Step 25 APK with daemon)
+    name: Android (tests + lint + Step 26 APK with daemon)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract and validate exact Step 25 source
+      - name: Extract and validate exact Step 26 source
         shell: bash
         run: |
           set -euo pipefail
           test -s "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
           ACTUAL_SOURCE_BLOB_SHA="$(git hash-object "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE")"
-          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 25 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_SOURCE_BLOB_SHA" = "$EXPECTED_SOURCE_BLOB_SHA" || { echo "::error::Step 26 source archive hash mismatch: $ACTUAL_SOURCE_BLOB_SHA"; exit 1; }
           unzip -tq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step25-source"
-          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step25-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step25-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/step26-source"
+          unzip -oq "$GITHUB_WORKSPACE/$SOURCE_ARCHIVE" -d "$RUNNER_TEMP/step26-source"
+          WRAPPER="$(find "$RUNNER_TEMP/step26-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           test -f "$SOURCE_ROOT/go.mod"
@@ -224,7 +224,7 @@ jobs:
           PY
           grep -nE 'Base64|Properties|localSdkDir|ZipFile' "$SOURCE_ROOT/android/app/build.gradle.kts"
 
-      - name: Inspect Step 25 Kotlin and CGo declarations (diagnostic)
+      - name: Inspect Step 26 Kotlin and CGo declarations (diagnostic)
         shell: bash
         run: |
           set -euo pipefail
@@ -237,7 +237,7 @@ jobs:
           echo "===== CGo preamble around jni.go ====="
           sed -n '1,80p' "$SOURCE_ROOT/android/jni/jni.go"
 
-      - name: Apply Step 25 Kotlin and CGo compile fixes (temporary extracted source only)
+      - name: Apply Step 26 Kotlin and CGo compile fixes (temporary extracted source only)
         shell: bash
         run: |
           set -euo pipefail
@@ -277,7 +277,7 @@ jobs:
           if s.count(old_call) != 1:
               raise SystemExit(f"jni.go expected exactly one JNI call, found {s.count(old_call)}")
           jni.write_text(s.replace(old_call, new_call))
-          print("Applied declaration-order and CGo signature fixes to extracted Step 25 source only.")
+          print("Applied declaration-order and CGo signature fixes to extracted Step 26 source only.")
           PY
           grep -nE 'ErrorRed|Danger' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt"
           grep -nE 'CognosStartDaemon' "$SOURCE_ROOT/android/jni/jni.go"
@@ -430,8 +430,8 @@ jobs:
           name: android-reports
           path: |
             gradle.log
-            ${{ runner.temp }}/step25-source/**/android/app/build/reports/**
-            ${{ runner.temp }}/step25-source/**/android/app/build/test-results/**
+            ${{ runner.temp }}/step26-source/**/android/app/build/reports/**
+            ${{ runner.temp }}/step26-source/**/android/app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -440,6 +440,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cronos-debug-apk
-          path: ${{ runner.temp }}/step25-source/**/android/app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/step26-source/**/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
