@@ -233,16 +233,17 @@ jobs:
           COGNOS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           COGNOS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           COGNOS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
         run: |
           set -euo pipefail
           cd "$SOURCE_ROOT/android"
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
-            ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace :app:assembleRelease
+            ./gradlew --no-daemon --max-workers=1 --stacktrace :app:assembleRelease
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
             echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded latest uploaded source source"
-            ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace :app:assembleDebug
+            ./gradlew --no-daemon --max-workers=1 --stacktrace :app:assembleDebug
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
       - name: Stage APK
