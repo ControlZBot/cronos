@@ -101,17 +101,15 @@ jobs:
           WRAPPER="$(find "$RUNNER_TEMP/uploaded-apk-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
-          # The uploaded Android UI and its data/API layer are from incompatible
-          # source generations (compiler errors include missing GenieX, agent,
-          # routing, Linux-layer and service contracts). Use one coherent,
-          # pinned Android Kotlin source snapshot rather than mixing generations.
-          ANDROID_BASELINE_SHA="1796f6399e5ec199ed9a4a344da669fc334a890f"
-          git fetch --no-tags origin "$ANDROID_BASELINE_SHA" --depth=1
-          rm -rf "$SOURCE_ROOT/android/app/src/main/java"
-          git archive "$ANDROID_BASELINE_SHA" android/app/src/main/java | tar -x -C "$SOURCE_ROOT"
-          test -d "$SOURCE_ROOT/android/app/src/main/java/com/cognos/data/api"
-          echo "Android Kotlin sources overlaid from coherent baseline: $ANDROID_BASELINE_SHA"
-          echo "Uploaded ZIP remains the pinned source for Android Gradle config/resources and the Go/web application."
+          # Build the Android Kotlin sources from the newly uploaded archive itself.
+          # This archive now includes the data layer (CognosApi.kt and Models.kt),
+          # so do not replace it with the older compatibility snapshot.
+          KOTLIN_ROOT="$SOURCE_ROOT/android/app/src/main/java/com/cognos/data"
+          test -s "$KOTLIN_ROOT/CognosApi.kt"
+          test -s "$KOTLIN_ROOT/Models.kt"
+          echo "Using uploaded Android data layer:"
+          ls -l "$KOTLIN_ROOT/CognosApi.kt" "$KOTLIN_ROOT/Models.kt"
+          echo "Uploaded ZIP is canonical for Android Kotlin, Gradle config/resources, and Go/web sources."
           find "$SOURCE_ROOT/android/app/src/main/java" -type f -name '*.kt' -print | sort
           if [ ! -f "$SOURCE_ROOT/android/app/cronos-debug.jks" ] && [ -f "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" ]; then
             base64 -d "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" > "$SOURCE_ROOT/android/app/cronos-debug.jks"
