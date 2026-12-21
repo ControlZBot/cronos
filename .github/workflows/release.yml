@@ -101,6 +101,14 @@ jobs:
           WRAPPER="$(find "$RUNNER_TEMP/step26-apk-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
+          # The uploaded archive omitted the shared Android data layer. Restore
+          # those authoritative source files from this same checked-out commit.
+          DATA_SOURCE="$GITHUB_WORKSPACE/android/app/src/main/java/com/cognos/data"
+          test -d "$DATA_SOURCE" || { echo "::error::Repository Android data source directory missing"; exit 1; }
+          mkdir -p "$SOURCE_ROOT/android/app/src/main/java/com/cognos"
+          cp -a "$DATA_SOURCE" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/data"
+          echo "Restored omitted Android data layer from repository commit: $GITHUB_SHA"
+          find "$SOURCE_ROOT/android/app/src/main/java/com/cognos/data" -type f -name '*.kt' -print | sort
           if [ ! -f "$SOURCE_ROOT/android/app/cronos-debug.jks" ] && [ -f "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" ]; then
             base64 -d "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" > "$SOURCE_ROOT/android/app/cronos-debug.jks"
           fi
@@ -137,6 +145,8 @@ jobs:
           p.write_text(s)
           PY
           echo "Applied CI-only Kotlin DSL JDK import fix to extracted source."
+          echo "=== Voice service compile context ==="
+          nl -ba "$SOURCE_ROOT/android/app/src/main/java/com/cognos/CognosVoiceInteractionService.kt" | sed -n '255,272p'
           echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
       - name: Android APK (Step 26 uploaded source)
