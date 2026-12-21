@@ -187,6 +187,42 @@ jobs:
           find "$SOURCE_ROOT/android/jni" -maxdepth 1 -type f -print | sort
           test -f "$SOURCE_ROOT/android/jni/jni_android.c"
           echo "Using audited JNI bridge from repository HEAD."
+          # Reconcile three API/model mismatches in the uploaded Android snapshot.
+          # These edits affect only the extracted build copy; the original ZIP stays intact.
+          python3 - "$SOURCE_ROOT/android/app/src/main/java/com/cognos/CognosBubbleService.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/vault/VaultViewModel.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/data/api/CognosApi.kt" <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          bubble, theme, vault, api = map(Path, sys.argv[1:])
+          b = bubble.read_text()
+          old = "?: cmd.option.label"
+          if b.count(old) != 1:
+              raise SystemExit(f"CognosBubbleService.kt: expected one stale option.label fallback, found {b.count(old)}")
+          bubble.write_text(b.replace(old, '?: "Selected option"'))
+
+          t = theme.read_text().splitlines()
+          error_i = next((i for i, line in enumerate(t) if re.search(r'\\bval ErrorRed\\s*=', line)), None)
+          danger_i = next((i for i, line in enumerate(t) if re.search(r'\\bval Danger\\s*=\\s*ErrorRed\\b', line)), None)
+          if error_i is None or danger_i is None:
+              raise SystemExit("Theme.kt: could not locate ErrorRed and Danger declarations")
+          if danger_i < error_i:
+              error_line = t.pop(error_i)
+              t.insert(danger_i, error_line)
+          theme.write_text("\\n".join(t) + "\\n")
+
+          v = vault.read_text()
+          v, count = re.subn(r'(\\.startDownload\\(\\s*[^,()\\n]+)\\s*,[^()\\n]*\\)', r'\\1)', v)
+          if count != 1:
+              raise SystemExit(f"VaultViewModel.kt: expected one startDownload call with extra args, patched {count}")
+          vault.write_text(v)
+
+          api_text = api.read_text()
+          if not re.search(r'fun startDownload\\(itemId: String\\)', api_text):
+              raise SystemExit("CognosApi.kt: expected one-argument startDownload API was not found")
+          print("Applied checked compatibility fixes: option fallback, ErrorRed initialization order, and startDownload arity.")
+          PY
+          echo "=== Patched Kotlin call sites ==="
+          grep -n -E 'Selected option|ErrorRed|Danger =|startDownload' "$SOURCE_ROOT/android/app/src/main/java/com/cognos/CognosBubbleService.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/vault/VaultViewModel.kt" "$SOURCE_ROOT/android/app/src/main/java/com/cognos/data/api/CognosApi.kt"
                     echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
       - name: Android APK (latest uploaded source uploaded source)
