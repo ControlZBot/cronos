@@ -161,21 +161,27 @@ jobs:
           test -s "$JNI_C"
           python3 - "$JNI_GO" "$JNI_C" <<'PY'
           from pathlib import Path
-          import re, sys
+          import sys
           go = Path(sys.argv[1]).read_text()
           c = Path(sys.argv[2]).read_text()
-          preamble = re.search(r'/\\*(.*?)\\*/\\s*import "C"', go, re.S)
-          if not preamble:
+          start = go.find("/*")
+          end = go.find("*/", start + 2) if start >= 0 else -1
+          import_c = go.find('import "C"', end + 2) if end >= 0 else -1
+          if start < 0 or end < 0 or import_c < 0:
               raise SystemExit("CGo preamble not found")
-          if re.search(r'JNI_OnLoad|\\bstatic\\s+[^;]+\\{', preamble.group(1)):
+          preamble = go[start + 2:end]
+          if "JNI_OnLoad" in preamble or ("static " in preamble and "{" in preamble):
               raise SystemExit("CGo //export preamble contains a C definition; move it into jni_android.c")
-          if len(re.findall(r'JNIEXPORT\\s+jint\\s+JNICALL\\s+JNI_OnLoad\\s*\\(', c)) != 1:
+          if c.count("JNI_OnLoad(") != 1:
               raise SystemExit("Expected exactly one JNI_OnLoad definition in jni_android.c")
           for symbol in ("CognosStartDaemon", "CognosStopDaemon", "CognosDaemonRunning"):
               if symbol not in c or symbol not in go:
                   raise SystemExit(f"JNI bridge symbol missing: {symbol}")
           print("JNI source audit passed: declaration-only CGo preamble, one JNI_OnLoad, all bridge symbols present.")
           PY
+          echo "JNI files in build input:"
+          find "$SOURCE_ROOT/android/jni" -maxdepth 1 -type f -print | sort
+          test -f "$SOURCE_ROOT/android/jni/jni_android.c"
           echo "Using audited JNI bridge from repository HEAD."
                     echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
