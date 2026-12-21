@@ -86,19 +86,19 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
-      - name: Extract uploaded Step 26 source and build its APK
+      - name: Extract uploaded latest uploaded source source and build its APK
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$GITHUB_WORKSPACE/cronos-source-2026-12-20.zip"
-          EXPECTED_BLOB_SHA="785705d94e958492e0a70034937ce90a3f5105bb"
+          ARCHIVE="$GITHUB_WORKSPACE/cronos-full-source.zip"
+          EXPECTED_BLOB_SHA="366709b62f28543e29b00b6e4e07352b94b0ac25"
           test -s "$ARCHIVE"
           ACTUAL_BLOB_SHA="$(git hash-object "$ARCHIVE")"
-          test "$ACTUAL_BLOB_SHA" = "$EXPECTED_BLOB_SHA" || { echo "::error::Uploaded Step 26 archive hash mismatch: $ACTUAL_BLOB_SHA"; exit 1; }
+          test "$ACTUAL_BLOB_SHA" = "$EXPECTED_BLOB_SHA" || { echo "::error::Uploaded latest uploaded source archive hash mismatch: $ACTUAL_BLOB_SHA"; exit 1; }
           unzip -tq "$ARCHIVE"
-          mkdir -p "$RUNNER_TEMP/step26-apk-source"
-          unzip -oq "$ARCHIVE" -d "$RUNNER_TEMP/step26-apk-source"
-          WRAPPER="$(find "$RUNNER_TEMP/step26-apk-source" -type f -path '*/android/gradlew' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/uploaded-apk-source"
+          unzip -oq "$ARCHIVE" -d "$RUNNER_TEMP/uploaded-apk-source"
+          WRAPPER="$(find "$RUNNER_TEMP/uploaded-apk-source" -type f -path '*/android/gradlew' -print -quit)"
           test -n "$WRAPPER"
           SOURCE_ROOT="${WRAPPER%/android/gradlew}"
           # The uploaded Android UI and its data/API layer are from incompatible
@@ -185,7 +185,7 @@ jobs:
           echo "Using audited JNI bridge from repository HEAD."
                     echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
-      - name: Android APK (Step 26 uploaded source)
+      - name: Android APK (latest uploaded source uploaded source)
         shell: bash
         env:
           COGNOS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 && 'keystore.jks' || '' }}
@@ -200,7 +200,7 @@ jobs:
             ./gradlew :app:assembleRelease --stacktrace
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
-            echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded Step 26 source"
+            echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded latest uploaded source source"
             ./gradlew :app:assembleDebug --stacktrace
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
