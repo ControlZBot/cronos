@@ -111,6 +111,12 @@ jobs:
           ls -l "$KOTLIN_ROOT/CognosApi.kt" "$KOTLIN_ROOT/Models.kt"
           echo "Uploaded ZIP is canonical for Android Kotlin, Gradle config/resources, and Go/web sources."
           find "$SOURCE_ROOT/android/app/src/main/java" -type f -name '*.kt' -print | sort
+          echo "=== Exact Kotlin compiler-error source context ==="
+          nl -ba "$SOURCE_ROOT/android/app/src/main/java/com/cognos/CognosBubbleService.kt" | sed -n '850,865p'
+          nl -ba "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/theme/Theme.kt" | sed -n '52,66p'
+          nl -ba "$SOURCE_ROOT/android/app/src/main/java/com/cognos/ui/vault/VaultViewModel.kt" | sed -n '168,184p'
+          echo "=== Related model and API declarations ==="
+          grep -R -n -E 'data class .*Option|class .*Option|label:|fun startDownload|suspend fun startDownload|ErrorRed' "$SOURCE_ROOT/android/app/src/main/java" --include='*.kt' || true
           if [ ! -f "$SOURCE_ROOT/android/app/cronos-debug.jks" ] && [ -f "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" ]; then
             base64 -d "$SOURCE_ROOT/android/app/cronos-debug.jks.b64" > "$SOURCE_ROOT/android/app/cronos-debug.jks"
           fi
