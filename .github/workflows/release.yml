@@ -149,6 +149,24 @@ jobs:
           p.write_text(s)
           PY
           echo "Applied CI-only Kotlin DSL JDK import fix to extracted source."
+          # cgo emits CognosStartDaemon(char*, char*, char*) from the //export
+          # Go declaration. The hand-written preamble must match exactly;
+          # const char* creates a conflicting C prototype.
+          JNI_GO="$SOURCE_ROOT/android/jni/jni.go"
+          test -f "$JNI_GO"
+          python3 - "$JNI_GO" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = "int CognosStartDaemon(const char* dataDir, const char* addr, const char* token);"
+          new = "int CognosStartDaemon(char* dataDir, char* addr, char* token);"
+          if old not in s:
+              raise SystemExit("Expected CognosStartDaemon C declaration not found; refusing an unsafe patch")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          grep -n "CognosStartDaemon" "$JNI_GO"
+          echo "Applied CI-only CGo prototype compatibility fix."
                     echo "=== Gradle Kotlin DSL diagnostic ==="
           nl -ba "$SOURCE_ROOT/android/app/build.gradle.kts" | sed -n '1,65p;175,210p;280,310p'
       - name: Android APK (Step 26 uploaded source)
