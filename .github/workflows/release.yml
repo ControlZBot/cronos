@@ -90,8 +90,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE="$GITHUB_WORKSPACE/cronos-full-source.zip"
-          EXPECTED_BLOB_SHA="366709b62f28543e29b00b6e4e07352b94b0ac25"
+          ARCHIVE="$GITHUB_WORKSPACE/cronos-full-source (1).zip"
+          EXPECTED_BLOB_SHA="9a392006744e7f6141d527e5187a304bbc8b63c2"
           test -s "$ARCHIVE"
           ACTUAL_BLOB_SHA="$(git hash-object "$ARCHIVE")"
           test "$ACTUAL_BLOB_SHA" = "$EXPECTED_BLOB_SHA" || { echo "::error::Uploaded latest uploaded source archive hash mismatch: $ACTUAL_BLOB_SHA"; exit 1; }
