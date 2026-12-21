@@ -238,11 +238,11 @@ jobs:
           cd "$SOURCE_ROOT/android"
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
-            ./gradlew :app:assembleRelease --stacktrace
+            ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace :app:assembleRelease
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
             echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded latest uploaded source source"
-            ./gradlew :app:assembleDebug --stacktrace
+            ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" --stacktrace :app:assembleDebug
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
       - name: Stage APK
