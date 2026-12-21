@@ -104,7 +104,7 @@ jobs:
           # Build the Android Kotlin sources from the newly uploaded archive itself.
           # This archive now includes the data layer (CognosApi.kt and Models.kt),
           # so do not replace it with the older compatibility snapshot.
-          KOTLIN_ROOT="$SOURCE_ROOT/android/app/src/main/java/com/cognos/data"
+          KOTLIN_ROOT="$SOURCE_ROOT/android/app/src/main/java/com/cognos/data/api"
           test -s "$KOTLIN_ROOT/CognosApi.kt"
           test -s "$KOTLIN_ROOT/Models.kt"
           echo "Using uploaded Android data layer:"
