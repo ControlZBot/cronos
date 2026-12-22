@@ -340,7 +340,9 @@ jobs:
   emulator-smoke:
     name: Android ARM64 emulator install + launch smoke test
     needs: [apk]
-    runs-on: ubuntu-latest
+    # The APK ships ARM64-only native libraries. Run the ARM64 system image
+    # on a native ARM64 host; QEMU2 cannot boot arm64 guests on x86_64 runners.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - name: Download APK artifact
