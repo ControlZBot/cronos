@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$SOURCE_ROOT"
-          mapfile -d "" GO_FILES < <(find . -type d \\( -name .git -o -name vendor -o -name node_modules \\) -prune -o -type f -name "*.go" -print0)
+          mapfile -d "" GO_FILES < <(find . -type f -name "*.go" -not -path "./.git/*" -not -path "./vendor/*" -not -path "./node_modules/*" -print0)
           UNFORMATTED="$(gofmt -l "${GO_FILES[@]}")"
           if [ -n "$UNFORMATTED" ]; then
             echo "::error::Go files need gofmt:"
