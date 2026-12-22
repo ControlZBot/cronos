@@ -110,8 +110,13 @@ jobs:
           }
           trap cleanup EXIT
           READY=0
+          TOKEN=""
           for _ in $(seq 1 60); do
-            if [ -s /tmp/cronos-data/token ] && curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null; then READY=1; break; fi
+            if [ -s /tmp/cronos-data/token ]; then
+              TOKEN="$(cat /tmp/cronos-data/token)"
+              AUTH_HEADER="Authorization: Bearer $TOKEN"
+              if curl -fsS -H "$AUTH_HEADER" http://127.0.0.1:8080/api/v1/health >/dev/null; then READY=1; break; fi
+            fi
             sleep 2
           done
           if [ "$READY" -ne 1 ]; then
@@ -129,7 +134,7 @@ jobs:
                 print(f"--- {path.name} (last 80 lines, secrets redacted) ---")
                 for line in lines[-80:]:
                     print(line.replace(token, "[REDACTED]") if token else line)
-            PY
+          PY
             exit 1
           fi
           TOKEN="$(cat /tmp/cronos-data/token)"
