@@ -95,18 +95,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          java -version
-          go version
-          node --version
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME/ndk/27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d -printf "%f\\n" | sort -V
-          echo "CPU cores: $(nproc)"
-          grep MemTotal /proc/meminfo
-          df -h "$GITHUB_WORKSPACE"
-          ls -l /dev/kvm || echo "No /dev/kvm on this runner"
+          {
+            java -version
+            go version
+            node --version
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            test -d "$ANDROID_HOME/ndk/27.2.12479018"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+            find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d -printf "%f\\n" | sort -V
+            echo "CPU cores: $(nproc)"
+            free -h
+            grep MemTotal /proc/meminfo
+            df -h "$GITHUB_WORKSPACE"
+            ls -l /dev/kvm || echo "No /dev/kvm on this runner"
+          } 2>&1 | tee "$RUNNER_TEMP/runner-resources.txt"
       - name: Extract uploaded latest uploaded source source and build its APK
         shell: bash
         run: |
@@ -269,20 +272,21 @@ jobs:
             MAX_WORKERS="$(( CORES < 2 ? CORES : 2 ))"
           fi
           echo "Gradle resource allocation: cores=$CORES workers=$MAX_WORKERS memory_kb=$MEM_KB gradle_heap=$GRADLE_HEAP kotlin_heap=$KOTLIN_HEAP"
-          GRADLE_ARGS=(
-            --no-daemon
-            --max-workers="$MAX_WORKERS"
-            --stacktrace
-            "-Dorg.gradle.jvmargs=-Xmx$GRADLE_HEAP -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-            "-Pkotlin.daemon.jvmargs=-Xmx$KOTLIN_HEAP"
-          )
+          GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GRADLE_USER_HOME"
+          {
+            echo "org.gradle.jvmargs=-Xmx$GRADLE_HEAP -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            echo "org.gradle.workers.max=$MAX_WORKERS"
+            echo "org.gradle.parallel=true"
+            echo "kotlin.daemon.jvmargs=-Xmx$KOTLIN_HEAP"
+          } >> "$GRADLE_USER_HOME/gradle.properties"
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
-            ./gradlew "${GRADLE_ARGS[@]}" :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleRelease 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
+            ./gradlew --no-daemon --max-workers="$MAX_WORKERS" --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleRelease 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
             echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded latest uploaded source source"
-            ./gradlew "${GRADLE_ARGS[@]}" :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
+            ./gradlew --no-daemon --max-workers="$MAX_WORKERS" --stacktrace :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
       - name: Stage APK
@@ -318,6 +322,7 @@ jobs:
           name: cronos-android-diagnostics
           path: |
             gradle.log
+            ${{ runner.temp }}/runner-resources.txt
             ${{ runner.temp }}/uploaded-apk-source/**/android/app/build/reports/**
             ${{ runner.temp }}/uploaded-apk-source/**/android/app/build/test-results/**
           if-no-files-found: ignore
