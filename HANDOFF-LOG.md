@@ -24,3 +24,7 @@ Append-only engineering log. Statements are labelled by evidence level.
 
 - `.github/workflows/release.yml`: pin Android/Go toolchains, capture runner capacity, configure Gradle memory through `gradle.properties`, run Kotlin compile/unit tests/lint, verify APK signature/package/daemon, and scope release builds to source/release changes.
 - `.github/workflows/cronos-ci.yml`: replace duplicated Android jobs with a single host validation workflow for Phase 0, Phase 1, and Phase 3. Go formatting is informational; vet/tests/build remain required. Logs and npm audit JSON are retained as artifacts.
+
+- **VERIFIED** — Host workflow run #77 (`51120581380`) passed Phase 0 source validation, Phase 1 web build/TypeScript, and Phase 1 Go formatting report + `go vet -tags sqlite_fts5 ./...` + `go test -tags sqlite_fts5 -count=1 ./...` + `go build -tags sqlite_fts5 ./...`. The formatting report listed multiple files but was warning-only; source was not modified.
+- **IN PROGRESS at last inspection** — Run #77 had entered the Phase 3 fake-provider streamed-chat reproduction; no pass/fail result was available yet.
+- **IN PROGRESS at last inspection** — Release run #132 (`51120139677`) had passed the frontend/Go test job and Linux AMD64/ARM64 jobs. Android toolchain setup and exact-source validation passed; Gradle compile/unit-test/lint/APK/signature tasks were still running.
