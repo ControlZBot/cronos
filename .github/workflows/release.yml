@@ -82,10 +82,31 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache: true
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;36.0.0 platform-tools"
+          packages: "platforms;android-36 build-tools;36.0.0 platform-tools ndk;27.2.12479018"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify handoff toolchain and expose the pinned NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          go version
+          node --version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d -printf "%f\\n" | sort -V
+          echo "CPU cores: $(nproc)"
+          grep MemTotal /proc/meminfo
+          df -h "$GITHUB_WORKSPACE"
+          ls -l /dev/kvm || echo "No /dev/kvm on this runner"
       - name: Extract uploaded latest uploaded source source and build its APK
         shell: bash
         run: |
@@ -233,17 +254,35 @@ jobs:
           COGNOS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           COGNOS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           COGNOS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
         run: |
           set -euo pipefail
           cd "$SOURCE_ROOT/android"
+          CORES="$(nproc)"
+          MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
+          if (( MEM_KB >= 14 * 1024 * 1024 )); then
+            GRADLE_HEAP="5g"
+            KOTLIN_HEAP="2g"
+            MAX_WORKERS="$CORES"
+          else
+            GRADLE_HEAP="3g"
+            KOTLIN_HEAP="1g"
+            MAX_WORKERS="$(( CORES < 2 ? CORES : 2 ))"
+          fi
+          echo "Gradle resource allocation: cores=$CORES workers=$MAX_WORKERS memory_kb=$MEM_KB gradle_heap=$GRADLE_HEAP kotlin_heap=$KOTLIN_HEAP"
+          GRADLE_ARGS=(
+            --no-daemon
+            --max-workers="$MAX_WORKERS"
+            --stacktrace
+            "-Dorg.gradle.jvmargs=-Xmx$GRADLE_HEAP -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            "-Pkotlin.daemon.jvmargs=-Xmx$KOTLIN_HEAP"
+          )
           if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
-            ./gradlew --no-daemon --max-workers=1 --stacktrace :app:assembleRelease
+            ./gradlew "${GRADLE_ARGS[@]}" :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleRelease 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
             echo "APK_KIND=release" >> "$GITHUB_ENV"
           else
             echo "::notice::No KEYSTORE_BASE64 secret — building DEBUG-signed APK from uploaded latest uploaded source source"
-            ./gradlew --no-daemon --max-workers=1 --stacktrace :app:assembleDebug
+            ./gradlew "${GRADLE_ARGS[@]}" :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleDebug 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
             echo "APK_KIND=debug" >> "$GITHUB_ENV"
           fi
       - name: Stage APK
@@ -255,6 +294,34 @@ jobs:
             cp "$SOURCE_ROOT/android/app/build/outputs/apk/debug/app-debug.apk" dist-apk/cognos-android-debug.apk
           fi
           sha256sum dist-apk/*.apk > dist-apk/SHA256SUMS.txt
+      - name: Verify APK contents and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$APK_KIND" = "release" ]; then APK="dist-apk/cognos-android-release.apk"; else APK="dist-apk/cognos-android-debug.apk"; fi
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libcognos.so'
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee dist-apk/signature.txt
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep '^package:' | tee dist-apk/package.txt
+          sha256sum "$APK" | tee dist-apk/APK-SHA256.txt
+          {
+            echo "### Android artifact verification"
+            echo "- Embedded daemon: present (arm64-v8a/libcognos.so)"
+            echo "- APK signature: verified by apksigner"
+            echo "- Package metadata: recorded in package.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Android diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cronos-android-diagnostics
+          path: |
+            gradle.log
+            ${{ runner.temp }}/uploaded-apk-source/**/android/app/build/reports/**
+            ${{ runner.temp }}/uploaded-apk-source/**/android/app/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
