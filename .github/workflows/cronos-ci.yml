@@ -105,8 +105,20 @@ jobs:
           done
           if [ "$READY" -ne 1 ]; then
             echo "::error::Host daemon did not become ready"
-            tail -80 "$RUNNER_TEMP/host-daemon.log" || true
-            tail -80 "$RUNNER_TEMP/fake-provider.log" || true
+            python3 - "$RUNNER_TEMP/host-daemon.log" "$RUNNER_TEMP/fake-provider.log" <<'PY'
+            from pathlib import Path
+            import sys
+            token_path = Path("/tmp/cronos-data/token")
+            token = token_path.read_text().strip() if token_path.exists() else ""
+            for filename in sys.argv[1:]:
+                path = Path(filename)
+                if not path.exists():
+                    continue
+                lines = path.read_text(errors="replace").splitlines()
+                print(f"--- {path.name} (last 80 lines, secrets redacted) ---")
+                for line in lines[-80:]:
+                    print(line.replace(token, "[REDACTED]") if token else line)
+            PY
             exit 1
           fi
           TOKEN="$(cat /tmp/cronos-data/token)"
@@ -117,6 +129,9 @@ jobs:
           grep -q "event: done" "$RUNNER_TEMP/host-chat.sse"
           curl -fsS -H "$AUTH_HEADER" http://127.0.0.1:8080/api/v1/diagnostics > "$RUNNER_TEMP/daemon-diagnostics.json"
           jq -e "has(\"recent_log\")" "$RUNNER_TEMP/daemon-diagnostics.json" >/dev/null
+          jq -r '"recent_log entries: " + ((.recent_log // []) | length | tostring)' "$RUNNER_TEMP/daemon-diagnostics.json" > "$RUNNER_TEMP/diagnostics-summary.txt"
+          jq -r '"provider response fields: " + (keys | join(","))' "$RUNNER_TEMP/provider-create.json" > "$RUNNER_TEMP/provider-create-summary.txt"
+          rm -f "$RUNNER_TEMP/daemon-diagnostics.json" "$RUNNER_TEMP/provider-create.json"
           echo "Host chat smoke test passed: provider registered; SSE delta and done events received; diagnostics endpoint responded."
 
       - name: Upload source snippets and host smoke evidence
@@ -126,10 +141,8 @@ jobs:
           name: cronos-host-handoff-evidence
           path: |
             ${{ runner.temp }}/host-chat.sse
-            ${{ runner.temp }}/provider-create.json
-            ${{ runner.temp }}/daemon-diagnostics.json
-            ${{ runner.temp }}/fake-provider.log
-            ${{ runner.temp }}/host-daemon.log
+            ${{ runner.temp }}/provider-create-summary.txt
+            ${{ runner.temp }}/diagnostics-summary.txt
             ${{ runner.temp }}/cronos-source/**/scripts/fake_openai.py
             ${{ runner.temp }}/cronos-source/**/internal/infer/chat.go
             ${{ runner.temp }}/cronos-source/**/internal/infer/*test.go
