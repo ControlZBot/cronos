@@ -94,6 +94,7 @@ jobs:
           go build -tags sqlite_fts5 ./... 2>&1 | tee "$RUNNER_TEMP/go-build.log"
 
       - name: Phase 3 — reproduce a real streamed chat against the fake OpenAI provider
+        timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
