@@ -338,7 +338,7 @@ jobs:
           path: dist-apk/*
 
   emulator-smoke:
-    name: Android x86_64 emulator (ARM64 native-bridge) install + launch smoke test
+    name: Android x86_64 emulator install + launch smoke test
     needs: [apk]
     # GitHub's Linux ARM64 runner does not publish the Android emulator SDK
     # package. Use the x86_64 Google APIs image, which includes ARM64 NDK
@@ -355,8 +355,12 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools emulator"
-      - name: Boot ARM64 Android emulator and exercise Cronos
+      - name: Boot x86_64 Android emulator and exercise Cronos
         uses: reactivecircus/android-emulator-runner@v2
+        # GitHub-hosted runners may lack KVM. Recent Emulator builds require
+        # explicit opt-in before using the slower QEMU TCG software backend.
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
