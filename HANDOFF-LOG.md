@@ -28,3 +28,5 @@ Append-only engineering log. Statements are labelled by evidence level.
 - **VERIFIED** — Host workflow run #77 (`51120581380`) passed Phase 0 source validation, Phase 1 web build/TypeScript, and Phase 1 Go formatting report + `go vet -tags sqlite_fts5 ./...` + `go test -tags sqlite_fts5 -count=1 ./...` + `go build -tags sqlite_fts5 ./...`. The formatting report listed multiple files but was warning-only; source was not modified.
 - **IN PROGRESS at last inspection** — Run #77 had entered the Phase 3 fake-provider streamed-chat reproduction; no pass/fail result was available yet.
 - **IN PROGRESS at last inspection** — Release run #132 (`51120139677`) had passed the frontend/Go test job and Linux AMD64/ARM64 jobs. Android toolchain setup and exact-source validation passed; Gradle compile/unit-test/lint/APK/signature tasks were still running.
+
+- **VERIFIED** — The fake-provider smoke-test step now has a five-minute step timeout (main commit `bca5fdb`) so a non-terminating SSE stream cannot hold the host job indefinitely. Host run #78 (`51121293486`) was queued at the last inspection; run #77 was still active and had not yet reported a Phase 3 result.
